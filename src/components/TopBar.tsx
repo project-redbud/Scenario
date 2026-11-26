@@ -1,0 +1,278 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Check,
+  Clapperboard,
+  Download,
+  Eye,
+  FileJson,
+  FilePlus2,
+  FileText,
+  FileUp,
+  LogOut,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  PenLine,
+  RotateCcw,
+  Search,
+  Settings2,
+  Sun,
+  Type,
+} from 'lucide-react';
+import { serializeScript } from '../../shared/parser.js';
+import type { ReadingScale, Theme } from '../lib/hooks';
+import { useAuth } from '../lib/auth';
+import { useStore } from '../lib/store';
+import { cn, downloadFile } from '../lib/utils';
+import { Button, IconButton, useToast } from './ui';
+
+interface Props {
+  theme: Theme;
+  onToggleTheme: () => void;
+  scale: ReadingScale;
+  onCycleScale: () => void;
+  editing: boolean;
+  onToggleEdit: () => void;
+  onSearch: () => void;
+  onImport: () => void;
+  onCreate: () => void;
+  onOpenMenu: () => void;
+  onOpenSettings: () => void;
+}
+
+const SCALE_LABEL: Record<ReadingScale, string> = {
+  compact: '紧凑',
+  normal: '标准',
+  large: '大号',
+};
+
+export function TopBar({
+  theme,
+  onToggleTheme,
+  scale,
+  onCycleScale,
+  editing,
+  onToggleEdit,
+  onSearch,
+  onImport,
+  onCreate,
+  onOpenMenu,
+  onOpenSettings,
+}: Props) {
+  const { script, save, saving, dirty, reload } = useStore();
+  const { logout } = useAuth();
+  const toast = useToast();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
+
+  if (!script) return null;
+
+  const handleSave = async () => {
+    const result = await save();
+    if (result.ok) toast('已保存到 data/script.json');
+    else toast(result.error || '保存失败', 'error');
+  };
+
+  const exportMarkdown = () => {
+    const text = serializeScript(script);
+    downloadFile(`${script.meta.title || '剧本'}.md`, text, 'text/markdown');
+    setMenuOpen(false);
+    toast('已导出 Markdown');
+  };
+
+  const exportJson = () => {
+    downloadFile(
+      `${script.meta.title || '剧本'}.json`,
+      JSON.stringify(script, null, 2),
+      'application/json',
+    );
+    setMenuOpen(false);
+    toast('已导出 JSON');
+  };
+
+  const handleReload = async () => {
+    if (dirty && !window.confirm('放弃当前未保存的修改，重新从磁盘载入？')) return;
+    setMenuOpen(false);
+    await reload();
+    toast('已从磁盘重新载入');
+  };
+
+  const handleLogout = async () => {
+    if (dirty && !window.confirm('有未保存的修改，退出登录会丢失。继续？')) return;
+    setMenuOpen(false);
+    await logout();
+  };
+
+  return (
+    <header className="glass no-print sticky top-0 z-40 border-b border-line">
+      <div className="mx-auto flex h-14 max-w-[1540px] items-center gap-2 px-3 sm:px-5">
+        <IconButton className="lg:hidden" onClick={onOpenMenu} aria-label="打开导航">
+          <Menu size={16} />
+        </IconButton>
+
+        <a href="#/overview" className="flex shrink-0 items-center gap-2.5">
+          <span className="grid h-7 w-7 place-items-center rounded-[8px] bg-accent text-white shadow-[0_1px_2px_rgba(20,20,20,0.18)] dark:text-[#0b0d12]">
+            <Clapperboard size={15} strokeWidth={2.2} />
+          </span>
+          <span className="text-[13.5px] font-semibold tracking-tight text-ink">剧本工作台</span>
+        </a>
+
+        <span className="mx-1.5 hidden h-4 w-px bg-line sm:block" />
+        <div className="hidden min-w-0 items-baseline gap-2 sm:flex">
+          <span className="truncate text-[12.5px] font-medium text-ink-2">{script.meta.title}</span>
+          <span className="hidden truncate text-[11px] text-ink-4 md:inline">
+            {script.meta.subtitle}
+          </span>
+        </div>
+
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onSearch}
+            className="mr-1 hidden h-8 w-[176px] items-center justify-between gap-2 rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink sm:flex"
+          >
+            <span className="flex items-center gap-1.5">
+              <Search size={13} />
+              搜索剧本
+            </span>
+            <kbd className="kbd">⌘K</kbd>
+          </button>
+          <IconButton className="sm:hidden" onClick={onSearch} aria-label="搜索">
+            <Search size={16} />
+          </IconButton>
+
+          <Button variant="ghost" onClick={onImport} className="gap-1.5">
+            <FileUp size={14} />
+            <span className="hidden md:inline">导入</span>
+          </Button>
+
+          <div className="mx-1 hidden h-4 w-px bg-line sm:block" />
+
+          <IconButton
+            onClick={onCycleScale}
+            title={`正文字号：${SCALE_LABEL[scale]}（点击切换）`}
+            aria-label="切换字号"
+          >
+            <Type size={15} />
+          </IconButton>
+          <IconButton
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? '切换到浅色' : '切换到深色'}
+            aria-label="切换主题"
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </IconButton>
+
+          {dirty ? (
+            <Button
+              variant="soft"
+              onClick={handleSave}
+              disabled={saving}
+              className="ml-1 gap-1.5"
+              title="保存修改（Ctrl/⌘ + S）"
+            >
+              <Check size={13} />
+              {saving ? '保存中' : '保存'}
+            </Button>
+          ) : null}
+
+          <Button
+            variant={editing ? 'soft' : 'outline'}
+            onClick={onToggleEdit}
+            className="ml-1 gap-1.5"
+          >
+            {editing ? <Eye size={13} /> : <PenLine size={13} />}
+            <span className="hidden sm:inline">{editing ? '退出编辑' : '编辑'}</span>
+          </Button>
+
+          <div className="relative ml-0.5" ref={menuRef}>
+            <IconButton
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="更多操作"
+              className={cn(menuOpen && 'bg-ink/5 text-ink')}
+            >
+              <MoreHorizontal size={16} />
+            </IconButton>
+            {menuOpen ? (
+              <div className="anim-pop absolute right-0 top-9 w-[196px] overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-[0_16px_50px_-16px_rgba(15,14,10,0.3)]">
+                <MenuItem
+                  icon={<FilePlus2 size={13} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onCreate();
+                  }}
+                >
+                  新建剧本…
+                </MenuItem>
+                <MenuItem
+                  icon={<Settings2 size={13} />}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenSettings();
+                  }}
+                >
+                  项目设置
+                </MenuItem>
+                <div className="my-1 h-px bg-line" />
+                <MenuItem icon={<FileText size={13} />} onClick={exportMarkdown}>
+                  导出 Markdown
+                </MenuItem>
+                <MenuItem icon={<FileJson size={13} />} onClick={exportJson}>
+                  导出 JSON
+                </MenuItem>
+                <div className="my-1 h-px bg-line" />
+                <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
+                  从磁盘重新载入
+                </MenuItem>
+                <div className="my-1 h-px bg-line" />
+                <MenuItem icon={<LogOut size={13} />} onClick={() => void handleLogout()} danger>
+                  退出登录
+                </MenuItem>
+                <div className="px-2.5 pb-1.5 pt-2 text-[10px] leading-relaxed text-ink-4">
+                  更新于 {new Date(script.meta.updatedAt).toLocaleString('zh-CN', { hour12: false })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function MenuItem({
+  icon,
+  onClick,
+  children,
+  danger,
+}: {
+  icon: ReactNode;
+  onClick: () => void;
+  children: ReactNode;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors',
+        danger
+          ? 'text-danger hover:bg-danger/10'
+          : 'text-ink-2 hover:bg-ink/5 hover:text-ink',
+      )}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}

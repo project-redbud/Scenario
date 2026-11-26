@@ -1,0 +1,13 @@
+node_modules/
+dist/
+release/
+.shots/
+.qa/
+data/backups/
+data/archive/
+data/.access-key
+data/.auth-secret
+*.log
+.DS_Store
+Thumbs.db
+.workbuddy/
