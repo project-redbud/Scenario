@@ -7,9 +7,10 @@
  *   ## 天象楼·顶层天台（黄昏）      -> 新场景，末尾括注自动识别为时间
  *   游戏剧本场景：xxx（黄昏）        -> 同上（宽松写法）
  *   地点：xxx / 时间：黄昏           -> 场景元信息
- *   人物：凌霜（冰系主角）、夜阑      -> 人物表，括号内为身份
+ *   人物：凌霜（冰系主角）、夜阑      -> 人物表，括号内为身份；可用 ｜ 追加别名：夜阑（反派｜影主：暗影身份）
  *   --- 分镜名                      -> 新分镜（不写分镜名则自动编号）
  *   凌霜（从阴影中现身，一挥手）：    -> 台词；括号内为动作/心理括注；无正文即"纯动作台词"
+ *   【显示：黑衣人的声音】夜阑（冷笑）：…… -> 为该行指定场景称呼（防剧透模式下替代真名）
  *   （旁白，低沉）：……              -> 旁白 / 画外音
  *   其他段落                        -> 动作 / 心理 / 环境描写
  *
@@ -34,6 +35,8 @@ const CAST_RE = /^(人物|人物表|出场人物|角色|登场人物)\s*[:：]\s
 const SCENE_RE = /^(?:(?:游戏)?剧本)?场景\s*[:：]\s*(.+)$/;
 const HEADING_RE = /^(#{1,4})\s+(.+)$/;
 const BREAK_RE = /^(?:[-*=_—]{3,})\s*(.*)$/;
+/** 单行前缀：【显示：黑衣人的声音】夜阑（冷笑）：…… */
+const ALIAS_RE = /^【(?:显示|代称|别名)\s*[:：]\s*([^】]+)】\s*/;
 
 const pad2 = (n) => String(n).padStart(2, '0');
 
@@ -52,8 +55,22 @@ function splitCastItems(raw) {
     .filter(Boolean)
     .map((item) => {
       const m = item.match(/^(.+?)\s*[（(]([^（）()]*)[）)]$/);
-      if (m) return { name: m[1].trim(), role: m[2].trim() };
-      return { name: item, role: '' };
+      if (!m) return { name: item, role: '', identities: [] };
+
+      const name = m[1].trim();
+      // 一个括号里可以写多条身份：凌霜（冰系主角｜冰羽：展开冰翼时的姿态）
+      // 首位留空表示「没有主身份」，只列别名：夜阑（｜影主：暗影身份）
+      const segments = m[2].split('｜').map((s) => s.trim());
+      const role = segments[0] || '';
+      const identities = [];
+      if (name) identities.push({ name, role });
+      for (const segment of segments.slice(1)) {
+        if (!segment) continue;
+        const pair = segment.match(/^(.+?)\s*[:：]\s*(.*)$/);
+        if (pair) identities.push({ name: pair[1].trim(), role: pair[2].trim() });
+        else identities.push({ name: segment, role: '' });
+      }
+      return { name, role, identities: identities.filter((p) => p.name || p.role) };
     })
     .filter((p) => p.name);
 }
@@ -144,17 +161,29 @@ export function parseScript(text, options = {}) {
   const known = new Set((options.knownNames || []).map((s) => String(s).trim()).filter(Boolean));
   const warnings = [];
   const lineCounts = new Map();
+  /** 别名 / 代号 -> 真名，导入时把「影主：……」直接归到夜阑名下 */
+  const aliasOwner = new Map();
 
   // 预扫描人物表，避免"人物"声明出现在台词之后时识别失败
   for (const rawLine of source.split('\n')) {
     const m = rawLine.trim().match(CAST_RE);
-    if (m) splitCastItems(m[2]).forEach((p) => known.add(p.name));
+    if (!m) continue;
+    for (const person of splitCastItems(m[2])) {
+      known.add(person.name);
+      for (const identity of person.identities) {
+        if (identity.name && identity.name !== person.name) {
+          known.add(identity.name);
+          aliasOwner.set(identity.name, person.name);
+        }
+      }
+    }
   }
 
   /** @type {any} */
   let current = null;
   const scenes = [];
   const castRoles = new Map();
+  const castIdentities = new Map();
 
   const nextLineId = (prefix) => createId(prefix);
 
@@ -192,21 +221,29 @@ export function parseScript(text, options = {}) {
     lineCounts.set(line.type, (lineCounts.get(line.type) || 0) + 1);
   }
 
-  function handleParagraph(raw) {
+  function handleParagraph(raw, display = '') {
     const text = raw.trim();
     if (!text) return;
     if (!current) startScene('');
 
     const speech = matchSpeech(text, known);
     if (speech) {
-      if (speech.speaker && !NARRATOR_LABELS.includes(speech.speaker)) {
-        if (!current.cast.includes(speech.speaker)) current.cast.push(speech.speaker);
-        if (!castRoles.has(speech.speaker)) castRoles.set(speech.speaker, '');
+      let speaker = speech.speaker;
+      let alias = display;
+      // 台词直接用化名/代号时，归回真名，并把该化名记为显示名
+      if (speaker && !NARRATOR_LABELS.includes(speaker) && aliasOwner.has(speaker)) {
+        alias = display || speaker;
+        speaker = aliasOwner.get(speaker);
+      }
+      if (speaker && !NARRATOR_LABELS.includes(speaker)) {
+        if (!current.cast.includes(speaker)) current.cast.push(speaker);
+        if (!castRoles.has(speaker)) castRoles.set(speaker, '');
       }
       pushLine({
         id: nextLineId('l'),
         type: speech.type,
-        speaker: speech.speaker,
+        speaker,
+        display: alias || '',
         cue: speech.cue || '',
         text: speech.text || '',
       });
@@ -217,6 +254,7 @@ export function parseScript(text, options = {}) {
       id: nextLineId('l'),
       type: 'action',
       speaker: '',
+      display: '',
       cue: '',
       text,
     });
@@ -259,10 +297,19 @@ export function parseScript(text, options = {}) {
 
   const lines = source.split('\n');
   for (const rawLine of lines) {
-    const line = rawLine.trim();
+    let line = rawLine.trim();
 
     if (!line) {
       continue;
+    }
+
+    // 先摘掉「显示为」前缀，再按正常行解析
+    let display = '';
+    const aliasMatch = line.match(ALIAS_RE);
+    if (aliasMatch) {
+      display = aliasMatch[1].trim();
+      line = line.slice(aliasMatch[0].length).trim();
+      if (!line) continue;
     }
 
     let m = line.match(HEADING_RE);
@@ -289,6 +336,13 @@ export function parseScript(text, options = {}) {
       splitCastItems(m[2]).forEach((p) => {
         if (!current.cast.includes(p.name)) current.cast.push(p.name);
         if (p.role) castRoles.set(p.name, p.role);
+        if (p.identities && p.identities.length) castIdentities.set(p.name, p.identities);
+        for (const identity of p.identities || []) {
+          if (identity.name && identity.name !== p.name) {
+            known.add(identity.name);
+            aliasOwner.set(identity.name, p.name);
+          }
+        }
         known.add(p.name);
       });
       continue;
@@ -305,7 +359,7 @@ export function parseScript(text, options = {}) {
       continue;
     }
 
-    handleParagraph(line);
+    handleParagraph(line, display);
   }
 
   finalizeScene();
@@ -317,12 +371,24 @@ export function parseScript(text, options = {}) {
     for (const name of scene.cast) {
       if (NARRATOR_LABELS.includes(name)) continue;
       if (!byName.has(name)) {
+        const role = castRoles.get(name) || '';
+        const declared = castIdentities.get(name) || [];
+        const identities = declared.length
+          ? declared.map((identity) => ({
+              id: createId('i'),
+              name: identity.name,
+              role: identity.role,
+              note: '',
+            }))
+          : role
+            ? [{ id: createId('i'), name, role, note: '' }]
+            : [];
         const character = {
           id: createId('c'),
           name,
-          role: castRoles.get(name) || '',
           color: CHARACTER_COLORS[characters.length % CHARACTER_COLORS.length],
           desc: '',
+          identities,
         };
         byName.set(name, character);
         characters.push(character);
@@ -348,6 +414,7 @@ export function parseScript(text, options = {}) {
 /** 结构化数据 -> 可再次导入的剧本文本 */
 export function serializeScript(script) {
   const out = [];
+  const writtenIdentities = new Set();
   for (const scene of script.scenes || []) {
     out.push(`## ${scene.title}${scene.time ? `（${scene.time}）` : ''}`);
     if (scene.location) out.push(`地点：${scene.location}`);
@@ -355,7 +422,25 @@ export function serializeScript(script) {
     if (scene.cast && scene.cast.length) {
       const items = scene.cast.map((name) => {
         const c = (script.characters || []).find((x) => x.name === name);
-        return c && c.role ? `${name}（${c.role}）` : name;
+        const identities = c && Array.isArray(c.identities) ? c.identities : [];
+        // 真名那条作为主身份；其余按「称呼：身份」列在括号里
+        const self = identities.find((identity) => identity.name === name);
+        const primary = (self ? self.role : '') || (c && c.role) || '';
+        const others = identities.filter((identity) => identity !== self);
+        const extra =
+          writtenIdentities.has(name)
+            ? ''
+            : others
+                .filter((identity) => identity.name)
+                .map((identity) => `${identity.name}${identity.role ? `：${identity.role}` : ''}`)
+                .join('｜');
+        writtenIdentities.add(name);
+        const inside = primary
+          ? [primary, extra].filter(Boolean).join('｜')
+          : extra
+            ? `｜${extra}`
+            : '';
+        return inside ? `${name}（${inside}）` : name;
       });
       out.push(`人物：${items.join('、')}`);
     }
@@ -364,11 +449,12 @@ export function serializeScript(script) {
     (scene.beats || []).forEach((beat, index) => {
       out.push(`--- ${beat.title || `分镜 ${pad2(index + 1)}`}`);
       for (const line of beat.lines || []) {
+        const alias = line.display ? `【显示：${line.display}】` : '';
         if (line.type === 'dialogue') {
-          out.push(`${line.speaker}${line.cue ? `（${line.cue}）` : ''}：${line.text || ''}`);
+          out.push(`${alias}${line.speaker}${line.cue ? `（${line.cue}）` : ''}：${line.text || ''}`);
         } else if (line.type === 'narration') {
           const head = line.speaker || '旁白';
-          out.push(`（${head}${line.cue ? `，${line.cue}` : ''}）：${line.text || ''}`);
+          out.push(`${alias}（${head}${line.cue ? `，${line.cue}` : ''}）：${line.text || ''}`);
         } else {
           out.push(line.text || '');
         }

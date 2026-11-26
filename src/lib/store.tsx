@@ -47,6 +47,9 @@ interface StoreValue {
   saving: boolean;
   phase: 'loading' | 'ready' | 'error';
   error: string;
+  /** 防剧透：开启后，台词优先显示「显示为」里的场景称呼 */
+  spoilerGuard: boolean;
+  toggleSpoilerGuard: () => void;
   actions: Actions;
   save: () => Promise<SaveResult>;
   discard: () => void;
@@ -106,9 +109,9 @@ function withAllSpeakers(script: Script): Script {
     characters.push({
       id: uid('c'),
       name,
-      role: '',
       color: CHARACTER_COLORS[characters.length % CHARACTER_COLORS.length],
       desc: '',
+      identities: [],
     });
   }
   return { ...script, characters, scenes };
@@ -130,6 +133,23 @@ export function StoreProvider({
     scriptId ? 'loading' : 'ready',
   );
   const [error, setError] = useState('');
+  const [spoilerGuard, setSpoilerGuard] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('scenario:spoiler-guard') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('scenario:spoiler-guard', spoilerGuard ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [spoilerGuard]);
+
+  const toggleSpoilerGuard = useCallback(() => setSpoilerGuard((value) => !value), []);
 
   const load = useCallback(async () => {
     if (!scriptId) {
@@ -239,9 +259,19 @@ export function StoreProvider({
         const nextName = patch.name !== undefined ? patch.name : target.name;
         const rename = nextName.trim() !== '' && nextName !== target.name;
 
-        const characters = prev.characters.map((c) =>
-          c.id === id ? { ...c, ...patch, name: rename ? nextName : c.name } : c,
-        );
+        const characters = prev.characters.map((character) => {
+          if (character.id !== id) return character;
+          // 真名即身份的记录跟着改名，别把旧名字留在身份轨迹里
+          const identities = (patch.identities ?? character.identities ?? []).map((identity) =>
+            rename && identity.name === target.name ? { ...identity, name: nextName } : identity,
+          );
+          return {
+            ...character,
+            ...patch,
+            name: rename ? nextName : character.name,
+            identities,
+          };
+        });
         if (!rename) return { ...prev, characters };
 
         const from = target.name;
@@ -268,9 +298,9 @@ export function StoreProvider({
       const character: Character = {
         id,
         name: `角色 ${index + 1}`,
-        role: '',
         color: CHARACTER_COLORS[index % CHARACTER_COLORS.length],
         desc: '',
+        identities: [],
       };
       return { ...prev, characters: [...prev.characters, character] };
     });
@@ -377,6 +407,7 @@ export function StoreProvider({
             id,
             type,
             speaker: type === 'dialogue' ? defaultSpeaker : type === 'narration' ? '旁白' : '',
+            display: '',
             cue: '',
             text: '',
           };
@@ -457,9 +488,9 @@ export function StoreProvider({
               {
                 id: uid('c'),
                 name,
-                role: '',
                 color: CHARACTER_COLORS[prev.characters.length % CHARACTER_COLORS.length],
                 desc: '',
+                identities: [],
               },
             ];
         const scenes = sceneId
@@ -577,12 +608,27 @@ export function StoreProvider({
       saving,
       phase,
       error,
+      spoilerGuard,
+      toggleSpoilerGuard,
       actions,
       save,
       discard,
       reload: load,
     }),
-    [scriptId, script, dirty, saving, phase, error, actions, save, discard, load],
+    [
+      scriptId,
+      script,
+      dirty,
+      saving,
+      phase,
+      error,
+      spoilerGuard,
+      toggleSpoilerGuard,
+      actions,
+      save,
+      discard,
+      load,
+    ],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

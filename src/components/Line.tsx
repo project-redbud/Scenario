@@ -1,20 +1,25 @@
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import type { LineType, ScriptLine } from '../types';
+import type { Character, LineType, ScriptLine } from '../types';
 import { useStore } from '../lib/store';
-import { cn, pad2, tint } from '../lib/utils';
+import { aliasColor, aliasOf, cn, pad2, primaryRole, tint } from '../lib/utils';
 import { AutoTextarea, IconButton, TypeSwitch } from './ui';
 
 export function LineView({
   line,
-  color,
-  role,
+  character,
+  guard,
 }: {
   line: ScriptLine;
-  color: string;
-  role: string;
+  character?: Character;
+  guard: boolean;
 }) {
   const id = `line-${line.id}`;
+  const alias = aliasOf(line);
+  const masked = guard && Boolean(alias);
+  const shown = masked ? alias : line.speaker;
+  const color = masked ? aliasColor(alias) : character?.color || '#7d7668';
+  const role = masked ? '' : primaryRole(character);
 
   if (line.type === 'stage') {
     if (!line.text.trim()) return null;
@@ -45,9 +50,12 @@ export function LineView({
             VO
           </span>
           <span className="text-[10px] text-ink-4">
-            {line.speaker || '旁白'}
+            {shown || '旁白'}
             {line.cue ? ` · ${line.cue}` : ''}
           </span>
+          {masked ? (
+            <span className="font-mono text-[8px] tracking-[0.14em] text-ink-4">ALIAS</span>
+          ) : null}
         </div>
         <p className="script-action mt-2 leading-[2] text-ink-2">{line.text}</p>
       </div>
@@ -70,11 +78,18 @@ export function LineView({
             className="dlg-name text-[12.5px] font-semibold tracking-[0.01em]"
             style={{ '--c': color } as CSSProperties}
           >
-            {line.speaker}
+            {shown}
           </span>
           {role ? <span className="text-[9.5px] text-ink-4">{role}</span> : null}
-          <span className="ml-auto hidden font-mono text-[8.5px] tracking-[0.14em] text-ink-4 group-hover:inline">
-            {line.text.trim() ? 'DIALOGUE' : 'ACTION IN CUE'}
+          {masked ? (
+            <span className="font-mono text-[8px] tracking-[0.14em] text-ink-4">ALIAS</span>
+          ) : null}
+          <span className="ml-auto hidden max-w-[240px] truncate font-mono text-[8.5px] tracking-[0.14em] text-ink-4 group-hover:inline">
+            {!masked && alias
+              ? `ALIAS · ${alias}`
+              : line.text.trim()
+                ? 'DIALOGUE'
+                : 'ACTION IN CUE'}
           </span>
         </div>
         {line.cue.trim() ? (
@@ -134,9 +149,21 @@ export function LineEditor({
     ),
   );
 
-  const speakerColor = script.characters.find(
+  const speakerCharacter = script.characters.find(
     (character) => character.name === line.speaker,
-  )?.color;
+  );
+  const speakerColor = speakerCharacter?.color;
+
+  const aliasOptions = Array.from(
+    new Set(
+      [
+        ...(speakerCharacter?.identities || []).map((identity) => identity.name.trim()),
+        ...script.characters.flatMap((character) =>
+          (character.identities || []).map((identity) => identity.name.trim()),
+        ),
+      ].filter(Boolean),
+    ),
+  );
 
   const changeType = (type: LineType) => {
     if (type === 'dialogue') {
@@ -182,6 +209,20 @@ export function LineEditor({
             />
             <datalist id={`speakers-${line.id}`}>
               {speakers.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <input
+              className="field !w-[104px] !py-1 !text-[11.5px]"
+              list={`aliases-${line.id}`}
+              value={line.display}
+              onChange={(event) => patch({ display: event.target.value })}
+              placeholder="显示为"
+              aria-label="防剧透显示名"
+              title="开启防剧透后，用这里的称呼替代真名；留空则显示真名"
+            />
+            <datalist id={`aliases-${line.id}`}>
+              {aliasOptions.map((name) => (
                 <option key={name} value={name} />
               ))}
             </datalist>

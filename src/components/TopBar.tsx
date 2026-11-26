@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Clapperboard,
   Eye,
+  EyeOff,
   FileJson,
   FilePlus2,
   FileText,
@@ -71,7 +72,7 @@ export function TopBar({
   onOpenProjectSettings,
   onOpenSiteSettings,
 }: Props) {
-  const { script, save, saving, dirty, reload } = useStore();
+  const { script, save, saving, dirty, reload, spoilerGuard, toggleSpoilerGuard } = useStore();
   const { logout } = useAuth();
   const toast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -186,6 +187,37 @@ export function TopBar({
 
         <div className="ml-auto flex items-center gap-1">
           {script ? (
+            <label
+              className={cn(
+                'mr-1 hidden h-8 cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] transition-colors focus-within:ring-2 focus-within:ring-accent/30 lg:flex',
+                spoilerGuard
+                  ? 'border-accent/35 bg-accent-soft text-accent'
+                  : 'border-line bg-surface/70 text-ink-3 hover:border-line-strong hover:text-ink',
+              )}
+              title="开启后，台词优先显示场景内称呼，而不是角色真名"
+            >
+              <input
+                type="checkbox"
+                checked={spoilerGuard}
+                onChange={toggleSpoilerGuard}
+                className="sr-only"
+                aria-label="防剧透"
+              />
+              <span
+                className={cn(
+                  'grid h-3.5 w-3.5 place-items-center rounded-[4px] border transition-colors',
+                  spoilerGuard
+                    ? 'border-accent bg-accent text-white dark:text-[#0b0d12]'
+                    : 'border-line-strong bg-surface',
+                )}
+              >
+                {spoilerGuard ? <Check size={9} strokeWidth={3} /> : null}
+              </span>
+              防剧透
+            </label>
+          ) : null}
+
+          {script ? (
             <button
               type="button"
               onClick={onSearch}
@@ -290,6 +322,15 @@ export function TopBar({
                 {script ? (
                   <>
                     <div className="my-1 h-px bg-line" />
+                    <MenuItem
+                      icon={spoilerGuard ? <EyeOff size={13} /> : <Eye size={13} />}
+                      onClick={() => {
+                        toggleSpoilerGuard();
+                        setMenuOpen(false);
+                      }}
+                    >
+                      {spoilerGuard ? '关闭防剧透' : '开启防剧透'}
+                    </MenuItem>
                     <MenuItem icon={<FileText size={13} />} onClick={exportMarkdown}>
                       导出 Markdown
                     </MenuItem>

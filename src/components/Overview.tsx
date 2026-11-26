@@ -2,7 +2,7 @@ import { ArrowUpRight, BookOpen, FilePlus2, FileUp, PenLine, Sparkles } from 'lu
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
-import { characterByName, cn, countChars, formatDate, pad2, sceneStats, scriptStats, tint } from '../lib/utils';
+import { characterByName, cn, countChars, formatDate, pad2, primaryRole, sceneStats, scriptStats, tint } from '../lib/utils';
 import { Avatar, Button, Chip } from './ui';
 
 export function Overview({
@@ -213,7 +213,7 @@ export function Overview({
                     {character.name}
                   </div>
                   <div className="mt-0.5 truncate text-[10.5px] text-ink-4">
-                    {character.role || '未标注身份'}
+                    {primaryRole(character) || '未标注身份'}
                   </div>
                 </div>
               </div>

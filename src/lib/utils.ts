@@ -1,4 +1,4 @@
-import type { Beat, Character, Scene, Script, Stats } from '../types';
+import type { Beat, Character, Identity, Scene, Script, ScriptLine, Stats } from '../types';
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
@@ -63,6 +63,61 @@ export function characterByName(script: Script | null, name: string): Character 
 
 export function characterColor(script: Script | null, name: string): string {
   return characterByName(script, name)?.color || '#7d7668';
+}
+
+/** 读取身份轨迹；兼容只有旧版 role 字段的数据 */
+export function identitiesOf(character?: Character | null): Identity[] {
+  if (!character) return [];
+  if (Array.isArray(character.identities)) return character.identities;
+  const legacy = (character as unknown as { role?: string }).role || '';
+  return legacy.trim()
+    ? [{ id: `legacy-${character.id}`, name: character.name, role: legacy, note: '' }]
+    : [];
+}
+
+/** 主身份：身份轨迹里第一条写了「身份」的记录 */
+export function primaryRole(character?: Character | null): string {
+  return identitiesOf(character).find((identity) => identity.role.trim())?.role.trim() || '';
+}
+
+/** 台词上的显示称呼；为空或与真名相同都视为未设置 */
+export function aliasOf(line: ScriptLine): string {
+  const value = (line.display || '').trim();
+  return value && value !== line.speaker ? value : '';
+}
+
+const ALIAS_PALETTE = [
+  '#7a6a58',
+  '#6f6a5f',
+  '#7d6257',
+  '#6b6b5a',
+  '#75606b',
+  '#5f6b60',
+  '#8a6d3b',
+  '#6a6470',
+];
+
+/** 给「场景内称呼」一个稳定的中性色：同一称呼同色，不与真名撞色而泄露身份 */
+export function aliasColor(name: string): string {
+  let hash = 0;
+  const text = name || '?';
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) % 100003;
+  }
+  return ALIAS_PALETTE[hash % ALIAS_PALETTE.length];
+}
+
+/** 某个角色在本场用过的第一个场景称呼 */
+export function sceneAlias(scene: Scene, name: string): string {
+  for (const beat of scene.beats) {
+    for (const line of beat.lines) {
+      if (line.speaker === name) {
+        const alias = aliasOf(line);
+        if (alias) return alias;
+      }
+    }
+  }
+  return '';
 }
 
 export function tint(hex: string, alpha: number): string {

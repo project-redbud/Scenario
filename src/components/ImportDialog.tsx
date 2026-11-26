@@ -6,16 +6,16 @@ import { useDebounced } from '../lib/hooks';
 import { href } from '../lib/hooks';
 import { useStore, type ImportMode } from '../lib/store';
 import type { Character, Scene } from '../types';
-import { cn, pad2, truncate } from '../lib/utils';
+import { cn, pad2, primaryRole, truncate } from '../lib/utils';
 import { Button, Modal, ModalHeader, useToast } from './ui';
 
 const FORMAT_EXAMPLE = `## 天象楼·顶层天台（黄昏）
-人物：凌霜（冰系主角）、夜阑（双面反派）
+人物：凌霜（冰系主角）、夜阑（双面反派｜暗处的男人：初次交手时的代称）
 
 --- 对峙
 天台狂风呼啸，锈蚀护栏被风吹得微微震颤。
 凌霜（从阴影中现身，一挥手，冰链破空）： 
-夜阑（冷笑，暗影之刺斩断冰链）：不自量力。`;
+【显示：暗处的男人】夜阑（冷笑，暗影之刺斩断冰链）：不自量力。`;
 
 interface ParsedScript {
   characters: Character[];
@@ -186,8 +186,8 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                       style={{ background: character.color }}
                     />
                     {character.name}
-                    {character.role ? (
-                      <span className="text-[9px] text-ink-4">{character.role}</span>
+                    {primaryRole(character) ? (
+                      <span className="text-[9px] text-ink-4">{primaryRole(character)}</span>
                     ) : null}
                   </span>
                 ))}

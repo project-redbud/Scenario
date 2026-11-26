@@ -2,11 +2,11 @@ import { useScrollSpy } from '../lib/hooks';
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import type { Scene } from '../types';
-import { characterByName, cn, pad2, sceneStats } from '../lib/utils';
+import { aliasColor, characterByName, cn, pad2, primaryRole, sceneAlias, sceneStats } from '../lib/utils';
 import { Avatar } from './ui';
 
 export function Rail({ scene, scriptId }: { scene: Scene; scriptId: string }) {
-  const { script } = useStore();
+  const { script, spoilerGuard } = useStore();
   const active = useScrollSpy(scene.beats.map((beat) => `beat-${beat.id}`));
   const stats = sceneStats(scene);
 
@@ -28,18 +28,19 @@ export function Rail({ scene, scriptId }: { scene: Scene; scriptId: string }) {
           ) : (
             scene.cast.map((name) => {
               const character = characterByName(script, name);
-              const color = character?.color || '#7d7668';
+              const alias = spoilerGuard ? sceneAlias(scene, name) : '';
+              const shown = alias || name;
+              const color = alias ? aliasColor(alias) : character?.color || '#7d7668';
+              const role = alias ? '身份未明' : primaryRole(character) || '未标注身份';
               return (
                 <div
                   key={name}
                   className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-ink/5"
                 >
-                  <Avatar name={name} color={color} size={24} />
+                  <Avatar name={shown} color={color} size={24} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-[12px] font-medium text-ink">{name}</div>
-                    <div className="truncate text-[10px] text-ink-4">
-                      {character?.role || '未标注身份'}
-                    </div>
+                    <div className="truncate text-[12px] font-medium text-ink">{shown}</div>
+                    <div className="truncate text-[10px] text-ink-4">{role}</div>
                   </div>
                   <span className="shrink-0 font-mono text-[9.5px] text-ink-4">
                     {dialogueCount(name)}

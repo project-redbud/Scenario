@@ -3,7 +3,7 @@ import { CornerDownLeft, Search } from 'lucide-react';
 import { useStore } from '../lib/store';
 import type { Beat, Scene, ScriptLine } from '../types';
 import { href, navigate } from '../lib/hooks';
-import { characterByName, flashElement, pad2, setPendingLine, takePendingLine, truncate } from '../lib/utils';
+import { aliasColor, aliasOf, characterByName, flashElement, pad2, setPendingLine, takePendingLine, truncate } from '../lib/utils';
 import { Modal } from './ui';
 
 interface Hit {
@@ -40,7 +40,7 @@ function snippet(text: string, query: string, max = 74): string {
 }
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { script, scriptId } = useStore();
+  const { script, scriptId, spoilerGuard } = useStore();
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -57,7 +57,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             line,
             si,
             bi,
-            haystack: [line.speaker, line.cue, line.text, scene.title, beat.title]
+            haystack: [line.speaker, line.display, line.cue, line.text, scene.title, beat.title]
               .join(' ')
               .toLowerCase(),
           });
@@ -174,6 +174,8 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
         ) : (
           results.map((hit, index) => {
             const character = characterByName(script, hit.line.speaker);
+            const alias = spoilerGuard ? aliasOf(hit.line) : '';
+            const shownSpeaker = alias || hit.line.speaker;
             const active = index === cursor;
             const body = hit.line.text || hit.line.cue;
             return (
@@ -198,9 +200,13 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                     {hit.line.speaker ? (
                       <span
                         className="dlg-name font-medium"
-                        style={{ '--c': character?.color || '#7d7668' } as CSSProperties}
+                        style={
+                          {
+                            '--c': alias ? aliasColor(alias) : character?.color || '#7d7668',
+                          } as CSSProperties
+                        }
                       >
-                        {hit.line.speaker}
+                        {shownSpeaker}
                       </span>
                     ) : null}
                   </span>

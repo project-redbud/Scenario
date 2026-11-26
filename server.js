@@ -349,7 +349,7 @@ async function backupScript(scriptId) {
 
 async function readScriptFile(scriptId) {
   const raw = await fs.readFile(scriptFile(scriptId), 'utf8');
-  return JSON.parse(raw);
+  return migrateScript(JSON.parse(raw));
 }
 
 async function readJsonBody(req) {
@@ -369,18 +369,18 @@ function buildBlankScript(input = {}) {
   const beatTitles = template === 'board' ? ['开场', '冲突', '转折', '收束'] : [''];
 
   const characters = (Array.isArray(input.characters) ? input.characters : [])
-    .map((character) => ({
-      name: asText(character?.name, 60).trim(),
-      role: asText(character?.role, 80).trim(),
-    }))
-    .filter((character) => character.name)
-    .map((character, index) => ({
-      id: newId('c'),
-      name: character.name,
-      role: character.role,
-      color: CHARACTER_COLORS[index % CHARACTER_COLORS.length],
-      desc: '',
-    }));
+    .map((character, index) => {
+      const name = asText(character?.name, 60).trim();
+      const role = asText(character?.role, 80).trim();
+      return {
+        id: newId('c_'),
+        name,
+        color: CHARACTER_COLORS[index % CHARACTER_COLORS.length],
+        desc: '',
+        identities: role && name ? [{ id: newId('i_'), name, role, note: '' }] : [],
+      };
+    })
+    .filter((character) => character.name);
 
   return {
     meta: {
@@ -405,19 +405,62 @@ function buildBlankScript(input = {}) {
   };
 }
 
+/** 角色规范化：把旧版的单一 role 字段迁移为身份轨迹 */
+function normalizeCharacter(input) {
+  const name = asText(input?.name, 60) || '未命名角色';
+  const identities = (Array.isArray(input?.identities) ? input.identities : [])
+    .map((identity) => ({
+      id: asText(identity?.id, 64) || newId('i_'),
+      name: asText(identity?.name, 60),
+      role: asText(identity?.role, 80),
+      note: asText(identity?.note, 300),
+    }))
+    .filter((identity) => identity.name || identity.role || identity.note);
+
+  const legacyRole = asText(input?.role, 80).trim();
+  if (identities.length === 0 && legacyRole) {
+    identities.push({ id: newId('i_'), name, role: legacyRole, note: '' });
+  }
+
+  return {
+    id: asText(input?.id, 64) || newId('c_'),
+    name,
+    color: asText(input?.color, 32) || '#2f6feb',
+    desc: asText(input?.desc, 1000),
+    identities,
+  };
+}
+
+/** 只补结构、不改元信息：读取旧数据时保证前端拿到 identities / display */
+function migrateScript(input) {
+  if (!input || typeof input !== 'object') return input;
+  return {
+    ...input,
+    characters: (Array.isArray(input.characters) ? input.characters : []).map(
+      normalizeCharacter,
+    ),
+    scenes: (Array.isArray(input.scenes) ? input.scenes : []).map((scene) => ({
+      ...scene,
+      beats: (Array.isArray(scene?.beats) ? scene.beats : []).map((beat) => ({
+        ...beat,
+        lines: (Array.isArray(beat?.lines) ? beat.lines : []).map((line) => ({
+          ...line,
+          display: asText(line?.display, 60),
+        })),
+      })),
+    })),
+  };
+}
+
 function normalizeScript(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.scenes)) {
     throw new HttpError(400, '剧本数据格式不正确：缺少 scenes 数组');
   }
 
   const meta = input.meta && typeof input.meta === 'object' ? input.meta : {};
-  const characters = (Array.isArray(input.characters) ? input.characters : []).map((c) => ({
-    id: asText(c?.id, 64) || newId('c'),
-    name: asText(c?.name, 60) || '未命名角色',
-    role: asText(c?.role, 80),
-    color: asText(c?.color, 32) || '#2f6feb',
-    desc: asText(c?.desc, 1000),
-  }));
+  const characters = (Array.isArray(input.characters) ? input.characters : []).map(
+    normalizeCharacter,
+  );
 
   const scenes = input.scenes.map((scene, sceneIndex) => {
     if (!scene || typeof scene !== 'object') {
@@ -434,6 +477,7 @@ function normalizeScript(input) {
           id: asText(line?.id, 64) || newId('l'),
           type,
           speaker: asText(line?.speaker, 60),
+          display: asText(line?.display, 60),
           cue: asText(line?.cue, 2000),
           text: asText(line?.text, 8000),
         };

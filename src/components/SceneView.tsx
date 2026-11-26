@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  EyeOff,
   MapPin,
   Plus,
   Trash2,
@@ -10,10 +11,14 @@ import {
 import { useStore } from '../lib/store';
 import type { Beat, LineType, Scene } from '../types';
 import {
+  aliasColor,
+  aliasOf,
   characterByName,
   cn,
   flashElement,
   pad2,
+  primaryRole,
+  sceneAlias,
   sceneStats,
   takePendingLine,
 } from '../lib/utils';
@@ -28,7 +33,7 @@ interface Props {
 }
 
 export function SceneView({ sceneId, beatId, editing }: Props) {
-  const { script, scriptId, actions } = useStore();
+  const { script, scriptId, actions, spoilerGuard, toggleSpoilerGuard } = useStore();
   const toast = useToast();
   const scene = script?.scenes.find((item) => item.id === sceneId);
   const index = script ? script.scenes.findIndex((item) => item.id === sceneId) : -1;
@@ -73,6 +78,10 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
   const stats = sceneStats(scene);
   const prev = script.scenes[index - 1];
   const next = script.scenes[index + 1];
+  const aliasCount = scene.beats.reduce(
+    (total, beat) => total + beat.lines.filter((line) => aliasOf(line)).length,
+    0,
+  );
 
   const addBeat = () => {
     const id = actions.addBeat(scene.id);
@@ -158,17 +167,18 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
               <div className="mt-5 flex flex-wrap items-center gap-1.5">
                 {scene.cast.map((name) => {
                   const character = characterByName(script, name);
-                  const color = character?.color || '#7d7668';
+                  const alias = spoilerGuard ? sceneAlias(scene, name) : '';
+                  const shown = alias || name;
+                  const color = alias ? aliasColor(alias) : character?.color || '#7d7668';
+                  const role = alias ? '' : primaryRole(character);
                   return (
                     <span
                       key={name}
                       className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface py-[3px] pl-[3px] pr-2.5"
                     >
-                      <Avatar name={name} color={color} size={20} />
-                      <span className="text-[11px] font-medium text-ink-2">{name}</span>
-                      {character?.role ? (
-                        <span className="text-[9px] text-ink-4">{character.role}</span>
-                      ) : null}
+                      <Avatar name={shown} color={color} size={20} />
+                      <span className="text-[11px] font-medium text-ink-2">{shown}</span>
+                      {role ? <span className="text-[9px] text-ink-4">{role}</span> : null}
                     </span>
                   );
                 })}
@@ -178,7 +188,26 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
         )}
       </header>
 
-      <div className="script-body mt-10 space-y-12">
+      {spoilerGuard && !editing ? (
+        <div className="mt-7 flex flex-wrap items-center gap-2 rounded-lg border border-accent/25 bg-accent-soft/70 px-3 py-2">
+          <EyeOff size={12} className="shrink-0 text-accent" />
+          <p className="min-w-0 flex-1 text-[10.5px] leading-relaxed text-accent">
+            防剧透模式：
+            {aliasCount
+              ? `本场 ${aliasCount} 句台词以场景称呼显示`
+              : '本场台词没有设置场景称呼，仍显示真名'}
+          </p>
+          <button
+            type="button"
+            onClick={toggleSpoilerGuard}
+            className="shrink-0 text-[10.5px] text-accent underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
+          >
+            关闭
+          </button>
+        </div>
+      ) : null}
+
+      <div className="script-body mt-8 space-y-12">
         {scene.beats.map((beat, beatIndex) => (
           <section key={beat.id} id={`beat-${beat.id}`} className="scroll-mt-24">
             {editing ? (
@@ -256,8 +285,8 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                   <LineView
                     key={line.id}
                     line={line}
-                    color={characterByName(script, line.speaker)?.color || '#7d7668'}
-                    role={characterByName(script, line.speaker)?.role || ''}
+                    character={characterByName(script, line.speaker)}
+                    guard={spoilerGuard}
                   />
                 ),
               )}

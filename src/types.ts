@@ -4,6 +4,8 @@ export interface ScriptLine {
   id: string;
   type: LineType;
   speaker: string;
+  /** 防剧透模式下替代真名显示的称呼（别名 / 代号 / 声音）；留空则显示真名 */
+  display: string;
   cue: string;
   text: string;
 }
@@ -24,12 +26,24 @@ export interface Scene {
   beats: Beat[];
 }
 
+/** 角色在剧情某一阶段的称呼与身份 */
+export interface Identity {
+  id: string;
+  /** 这一阶段被称作什么：真名、化名、代号、只闻其声的称呼 */
+  name: string;
+  /** 身份 / 定位，例如「伪装：转学生」「暗影组织执行者」 */
+  role: string;
+  /** 备注：谁知道、何时揭示、为何不能暴露 */
+  note: string;
+}
+
 export interface Character {
   id: string;
   name: string;
-  role: string;
   color: string;
   desc: string;
+  /** 身份轨迹，按剧情先后排列 */
+  identities: Identity[];
 }
 
 export interface Meta {
