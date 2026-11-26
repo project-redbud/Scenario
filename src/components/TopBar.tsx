@@ -3,9 +3,9 @@ import {
   Check,
   ChevronRight,
   Clapperboard,
+  Download,
   Eye,
   EyeOff,
-  FileJson,
   FilePlus2,
   FileText,
   FileUp,
@@ -20,12 +20,11 @@ import {
   Sun,
   Type,
 } from 'lucide-react';
-import { serializeScript } from '../../shared/parser.js';
 import { useAuth } from '../lib/auth';
 import type { ReadingScale, Theme } from '../lib/hooks';
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
-import { cn, downloadFile } from '../lib/utils';
+import { cn } from '../lib/utils';
 import { Button, IconButton, useToast } from './ui';
 
 export interface Crumb {
@@ -43,6 +42,7 @@ interface Props {
   onToggleEdit: () => void;
   onSearch: () => void;
   onImport: () => void;
+  onOpenExport: () => void;
   onCreateScript?: () => void;
   onOpenMenu: () => void;
   onOpenScriptSettings?: () => void;
@@ -66,6 +66,7 @@ export function TopBar({
   onToggleEdit,
   onSearch,
   onImport,
+  onOpenExport,
   onCreateScript,
   onOpenMenu,
   onOpenScriptSettings,
@@ -91,25 +92,6 @@ export function TopBar({
     const result = await save();
     if (result.ok) toast('已保存');
     else toast(result.error || '保存失败', 'error');
-  };
-
-  const exportMarkdown = () => {
-    if (!script) return;
-    const text = serializeScript(script);
-    downloadFile(`${script.meta.title || '剧本'}.md`, text, 'text/markdown');
-    setMenuOpen(false);
-    toast('已导出 Markdown');
-  };
-
-  const exportJson = () => {
-    if (!script) return;
-    downloadFile(
-      `${script.meta.title || '剧本'}.json`,
-      JSON.stringify(script, null, 2),
-      'application/json',
-    );
-    setMenuOpen(false);
-    toast('已导出 JSON');
   };
 
   const handleReload = async () => {
@@ -331,11 +313,14 @@ export function TopBar({
                     >
                       {spoilerGuard ? '关闭防剧透' : '开启防剧透'}
                     </MenuItem>
-                    <MenuItem icon={<FileText size={13} />} onClick={exportMarkdown}>
-                      导出 Markdown
-                    </MenuItem>
-                    <MenuItem icon={<FileJson size={13} />} onClick={exportJson}>
-                      导出 JSON
+                    <MenuItem
+                      icon={<Download size={13} />}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenExport();
+                      }}
+                    >
+                      导出剧本文本…
                     </MenuItem>
                     <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
                       从磁盘重新载入

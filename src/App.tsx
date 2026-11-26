@@ -17,6 +17,7 @@ import { consumeAutoEdit, requestAutoEdit } from './lib/utils';
 import type { ProjectNode, Route, SiteNode } from './types';
 import { CharactersView } from './components/CharactersView';
 import { CreateDialog } from './components/CreateDialog';
+import { ExportDialog } from './components/ExportDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { LoginScreen } from './components/Login';
 import { Overview } from './components/Overview';
@@ -153,6 +154,7 @@ function Shell({
   const [editing, setEditing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [siteDialog, setSiteDialog] = useState<{ open: boolean; site?: SiteNode | null }>({
@@ -184,6 +186,7 @@ function Shell({
 
   useEffect(() => {
     setMenuOpen(false);
+    setExportOpen(false);
   }, [route]);
 
   useEffect(() => {
@@ -247,6 +250,30 @@ function Shell({
       ? script.scenes.find((scene) => scene.id === route.sceneId)
       : undefined;
 
+  // 标签页标题跟着当前站点 / 项目 / 剧本走，不再写死示例名
+  useEffect(() => {
+    const parts: string[] = [];
+    if (route.name === 'script' && script) {
+      if (route.view === 'scene' && currentScene) {
+        parts.push(currentScene.title, script.meta.title);
+      } else if (route.view === 'characters') {
+        parts.push('角色档案', script.meta.title);
+      } else {
+        parts.push(script.meta.title);
+        if (projectNode) parts.push(projectNode.name);
+      }
+    } else if (projectNode) {
+      parts.push(projectNode.name);
+      if (siteNode) parts.push(siteNode.name);
+    } else if (siteNode) {
+      parts.push(siteNode.name, '剧本工作台');
+    } else {
+      parts.push('剧本工作台');
+    }
+    const title = Array.from(new Set(parts.filter(Boolean))).join(' · ');
+    document.title = title || '剧本工作台';
+  }, [route, script, currentScene, projectNode, siteNode]);
+
   const createProjectId = projectNode?.id ?? scriptRef?.project.id ?? null;
   const createProjectName = projectNode?.name ?? scriptRef?.project.name;
   const dialogSiteId = siteNode?.id ?? projectRef?.site.id ?? '';
@@ -266,6 +293,7 @@ function Shell({
         }}
         onSearch={() => setSearchOpen(true)}
         onImport={() => setImportOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
         onCreateScript={
           scriptId && createProjectId ? openCreateScript : undefined
         }
@@ -353,6 +381,7 @@ function Shell({
 
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <SiteDialog
@@ -442,6 +471,10 @@ function WorkspaceShell() {
 
 function AuthGate() {
   const { status, login } = useAuth();
+
+  useEffect(() => {
+    if (status === 'locked') document.title = '登录 · 剧本工作台';
+  }, [status]);
 
   if (status === 'checking') return <LoadingScreen />;
   if (status === 'locked') return <LoginScreen onSubmit={login} />;
