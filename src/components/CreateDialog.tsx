@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FilePlus2, List, Square } from 'lucide-react';
-import { useStore } from '../lib/store';
+import { useWorkspace } from '../lib/workspace';
 import { cn } from '../lib/utils';
 import { Button, Modal, ModalHeader, useToast } from './ui';
 
@@ -41,14 +41,18 @@ const TEMPLATES = [
 
 export function CreateDialog({
   open,
+  projectId,
+  projectName,
   onClose,
   onCreated,
 }: {
   open: boolean;
+  projectId: string;
+  projectName?: string;
   onClose: () => void;
-  onCreated: (sceneId: string) => void;
+  onCreated: (scriptId: string, sceneId?: string) => void;
 }) {
-  const { dirty, createScript } = useStore();
+  const { createScript } = useWorkspace();
   const toast = useToast();
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [template, setTemplate] = useState<'blank' | 'board'>('blank');
@@ -67,10 +71,8 @@ export function CreateDialog({
 
   const submit = async () => {
     if (!draft.title.trim() || busy) return;
-    if (dirty && !window.confirm('当前有未保存的修改，新建剧本会丢弃它们。继续？')) return;
-
     setBusy(true);
-    const result = await createScript({
+    const result = await createScript(projectId, {
       meta: {
         title: draft.title,
         subtitle: draft.subtitle,
@@ -86,20 +88,24 @@ export function CreateDialog({
     });
     setBusy(false);
 
-    if (!result.ok) {
+    if (!result.ok || !result.scriptId) {
       toast(result.error || '创建剧本失败', 'error');
       return;
     }
-    toast('新剧本已创建，开始写第一场');
+    toast('剧本已创建，开始写第一场');
     onClose();
-    if (result.sceneId) onCreated(result.sceneId);
+    onCreated(result.scriptId, result.sceneId);
   };
 
   return (
-    <Modal open={open} onClose={onClose} width="max-w-[660px]" label="新建剧本">
+    <Modal open={open} onClose={onClose} width="max-w-[660px]" label="新增剧本">
       <ModalHeader
-        title="新建剧本"
-        desc="从一张白纸开始，用可视化编辑器写第一场。"
+        title="新增剧本"
+        desc={
+          projectName
+            ? `会创建在项目「${projectName}」下；每个剧本有独立的角色与场次。`
+            : '每个剧本有独立的角色与场次。'
+        }
         onClose={onClose}
         icon={<FilePlus2 size={15} />}
       />
@@ -113,7 +119,7 @@ export function CreateDialog({
         className="max-h-[68vh] space-y-4 overflow-y-auto px-5 py-4"
       >
         <div>
-          <div className="mb-2 font-mono text-[8.5px] tracking-[0.2em] text-ink-4">作品信息</div>
+          <div className="mb-2 font-mono text-[8.5px] tracking-[0.2em] text-ink-4">剧本信息</div>
           <div className="space-y-3">
             <label className="block">
               <span className="mb-1.5 block font-mono text-[9px] tracking-[0.18em] text-ink-4">
@@ -251,15 +257,13 @@ export function CreateDialog({
         </div>
 
         <div className="rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-[10.5px] leading-[1.75] text-ink-3">
-          <span className="font-medium text-ink-2">当前剧本会被替换。</span>{' '}
-          已保存的版本会先归档到 <code className="font-mono text-[10px]">data/archive/</code>
-          ，可以手动找回。创建后会直接进入第一场的编辑模式。
+          创建后会直接进入第一场的编辑模式。角色可以稍后在角色档案里添加，也可以在写台词时直接输入新名字自动建档。
         </div>
       </form>
 
       <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
-        <span className="hidden text-[9.5px] text-ink-4 sm:block">
-          {dirty ? '有未保存的修改，创建前会再次确认' : '角色可以稍后在角色档案里添加'}
+        <span className="hidden font-mono text-[9px] text-ink-4 sm:block">
+          {projectName ? `PROJECT · ${projectName}` : 'NEW SCRIPT'}
         </span>
         <div className="flex items-center gap-2">
           <Button variant="ghost" onClick={onClose}>

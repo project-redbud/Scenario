@@ -325,3 +325,45 @@ export function EmptyHint({
     </div>
   );
 }
+
+const STATUS_COLOR: Record<string, string> = {
+  企划中: '#b45309',
+  制作中: '#2f6feb',
+  已完成: '#15803d',
+  搁置: '#7d7668',
+};
+
+export function StatusBadge({ status }: { status: string }) {
+  const color = STATUS_COLOR[status] || '#7d7668';
+  return (
+    <span
+      className="status-badge inline-flex items-center gap-1 rounded-full border px-2 py-[2px] text-[9.5px] leading-none"
+      style={{ '--c': color } as CSSProperties}
+    >
+      <span className="h-1 w-1 rounded-full bg-current" />
+      {status}
+    </span>
+  );
+}
+
+export function StatGrid({
+  items,
+}: {
+  items: Array<{ label: string; value: ReactNode; unit: string }>;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
+      {items.map((item) => (
+        <div key={item.unit} className="bg-surface px-5 py-4">
+          <div className="font-mono text-[9px] tracking-[0.2em] text-ink-4">{item.unit}</div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-[23px] font-semibold leading-none tracking-tight text-ink">
+              {item.value}
+            </span>
+            <span className="text-[10.5px] text-ink-4">{item.label}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

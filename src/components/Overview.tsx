@@ -1,20 +1,24 @@
 import { ArrowUpRight, BookOpen, FilePlus2, FileUp, PenLine, Sparkles } from 'lucide-react';
+import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
+import { useWorkspace } from '../lib/workspace';
 import { characterByName, cn, countChars, formatDate, pad2, sceneStats, scriptStats, tint } from '../lib/utils';
 import { Avatar, Button, Chip } from './ui';
 
 export function Overview({
   onImport,
-  onCreate,
+  onCreateScript,
   onToggleEdit,
 }: {
   onImport: () => void;
-  onCreate: () => void;
+  onCreateScript: () => void;
   onToggleEdit: () => void;
 }) {
-  const { script } = useStore();
-  if (!script) return null;
+  const { script, scriptId } = useStore();
+  const { findScript } = useWorkspace();
+  if (!script || !scriptId) return null;
 
+  const ref = findScript(scriptId);
   const stats = scriptStats(script);
   const firstScene = script.scenes[0];
 
@@ -52,12 +56,17 @@ export function Overview({
 
         <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.26em] text-accent">
           <Sparkles size={11} />
-          Game Script · {script.meta.subtitle || '剧本档案'}
+          {ref ? `${ref.site.name} / ${ref.project.name}` : 'GAME SCRIPT'}
         </div>
 
         <h1 className="mt-4 max-w-[720px] text-[38px] font-semibold leading-[1.12] tracking-[-0.025em] text-ink sm:text-[46px]">
           {script.meta.title || '未命名剧本'}
         </h1>
+        {script.meta.subtitle ? (
+          <div className="mt-2 font-mono text-[10px] tracking-[0.08em] text-ink-4">
+            {script.meta.subtitle}
+          </div>
+        ) : null}
 
         {script.meta.logline ? (
           <p className="mt-4 max-w-[560px] text-[13.5px] leading-[1.95] text-ink-2">
@@ -70,7 +79,7 @@ export function Overview({
             <Button
               variant="primary"
               onClick={() => {
-                window.location.hash = `/scene/${firstScene.id}`;
+                window.location.hash = href.scene(scriptId, firstScene.id);
               }}
             >
               <BookOpen size={14} />
@@ -83,7 +92,7 @@ export function Overview({
               开始写作
             </Button>
           ) : null}
-          <Button variant="outline" onClick={onCreate}>
+          <Button variant="outline" onClick={onCreateScript}>
             <FilePlus2 size={14} />
             新建剧本
           </Button>
@@ -157,7 +166,7 @@ export function Overview({
           </h2>
         </div>
         <a
-          href="#/characters"
+          href={href.characters(scriptId)}
           className="group flex shrink-0 items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-accent"
         >
           全部角色
@@ -171,7 +180,7 @@ export function Overview({
             写台词时输入新的说话人名字，会自动创建角色并分配标识色。
           </p>
           <a
-            href="#/characters"
+            href={href.characters(scriptId)}
             className="mt-2.5 inline-flex text-[11.5px] text-accent hover:underline"
           >
             去角色档案添加 →
@@ -190,7 +199,7 @@ export function Overview({
           return (
             <a
               key={character.id}
-              href="#/characters"
+              href={href.characters(scriptId)}
               className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-5 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)]"
             >
               <span
@@ -230,7 +239,7 @@ export function Overview({
             return (
               <a
                 key={scene.id}
-                href={`#/scene/${scene.id}`}
+                href={href.scene(scriptId, scene.id)}
                 className="group flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-4 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)] sm:px-5"
               >
                 <div className="w-[42px] shrink-0 font-mono text-[26px] leading-none text-ink-4 transition-colors group-hover:text-accent">
@@ -299,7 +308,7 @@ export function Overview({
         <Chip>场景 → 多个分镜</Chip>
         <Chip>分镜 → 动作与台词</Chip>
         <Chip>括注随台词同步演出</Chip>
-        <span className={cn('text-[10px] text-ink-4')}>· 数据保存在 data/script.json</span>
+        <span className={cn('text-[10px] text-ink-4')}>· 数据保存在 data/library.json 与 data/scripts/</span>
       </div>
     </div>
   );

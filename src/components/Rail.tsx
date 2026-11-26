@@ -1,10 +1,11 @@
 import { useScrollSpy } from '../lib/hooks';
+import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import type { Scene } from '../types';
 import { characterByName, cn, pad2, sceneStats } from '../lib/utils';
 import { Avatar } from './ui';
 
-export function Rail({ scene }: { scene: Scene }) {
+export function Rail({ scene, scriptId }: { scene: Scene; scriptId: string }) {
   const { script } = useStore();
   const active = useScrollSpy(scene.beats.map((beat) => `beat-${beat.id}`));
   const stats = sceneStats(scene);
@@ -59,7 +60,7 @@ export function Rail({ scene }: { scene: Scene }) {
             return (
               <a
                 key={beat.id}
-                href={`#/scene/${scene.id}/${beat.id}`}
+                href={href.scene(scriptId, scene.id, beat.id)}
                 className={cn(
                   '-ml-px flex items-baseline gap-1.5 border-l-2 py-[5px] pl-3 pr-1 text-[11.5px] leading-[1.45] transition-colors',
                   isActive

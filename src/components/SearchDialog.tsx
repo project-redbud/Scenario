@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { CornerDownLeft, Search } from 'lucide-react';
 import { useStore } from '../lib/store';
 import type { Beat, Scene, ScriptLine } from '../types';
-import { navigate } from '../lib/hooks';
+import { href, navigate } from '../lib/hooks';
 import { characterByName, flashElement, pad2, setPendingLine, takePendingLine, truncate } from '../lib/utils';
 import { Modal } from './ui';
 
@@ -40,7 +40,7 @@ function snippet(text: string, query: string, max = 74): string {
 }
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { script } = useStore();
+  const { script, scriptId } = useStore();
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -90,8 +90,9 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   }, [cursor]);
 
   const go = (hit: Hit) => {
-    const target = `/scene/${hit.scene.id}/${hit.beat.id}`;
-    const current = window.location.hash.replace(/^#/, '');
+    if (!scriptId) return;
+    const target = href.scene(scriptId, hit.scene.id, hit.beat.id);
+    const current = window.location.hash;
     onClose();
     if (current === target) {
       takePendingLine();
@@ -148,7 +149,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                   type="button"
                   onClick={() => {
                     onClose();
-                    navigate(`/scene/${scene.id}`);
+                    if (scriptId) navigate(href.scene(scriptId, scene.id));
                   }}
                   className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-ink/5"
                 >

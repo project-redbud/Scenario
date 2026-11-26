@@ -2,18 +2,35 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Clapperboard, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/auth';
 import { StoreProvider, useStore } from './lib/store';
-import { navigate, useIsMobile, useReadingScale, useRoute, useTheme } from './lib/hooks';
+import { WorkspaceProvider, useWorkspace } from './lib/workspace';
+import {
+  href,
+  navigate,
+  useIsMobile,
+  useReadingScale,
+  useRoute,
+  useTheme,
+  type ReadingScale,
+  type Theme,
+} from './lib/hooks';
+import { consumeAutoEdit, requestAutoEdit } from './lib/utils';
+import type { ProjectNode, Route, SiteNode } from './types';
 import { CharactersView } from './components/CharactersView';
 import { CreateDialog } from './components/CreateDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { LoginScreen } from './components/Login';
 import { Overview } from './components/Overview';
+import { ProjectDialog } from './components/ProjectDialog';
+import { ProjectView } from './components/ProjectView';
 import { Rail } from './components/Rail';
 import { SceneView } from './components/SceneView';
 import { SearchDialog } from './components/SearchDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar, SidebarInner } from './components/Sidebar';
-import { TopBar } from './components/TopBar';
+import { SiteDialog } from './components/SiteDialog';
+import { SitesView } from './components/SitesView';
+import { SiteView } from './components/SiteView';
+import { TopBar, type Crumb } from './components/TopBar';
 import { Button, IconButton, ToastProvider, useToast } from './components/ui';
 
 function LoadingScreen() {
@@ -52,6 +69,36 @@ function ErrorScreen({ message, onRetry }: { message: string; onRetry: () => voi
   );
 }
 
+function InlineError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="mx-auto max-w-[820px] py-20">
+      <div className="rounded-2xl border border-line bg-surface p-8 text-center">
+        <div className="mx-auto grid h-9 w-9 place-items-center rounded-xl bg-danger/10 text-danger">
+          <AlertTriangle size={17} />
+        </div>
+        <h2 className="mt-3 text-[16px] font-semibold text-ink">剧本读取失败</h2>
+        <p className="mt-2 text-[12px] text-ink-3">{message}</p>
+        <Button variant="outline" className="mt-4" onClick={onRetry}>
+          重试
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function NotFound({ label }: { label: string }) {
+  return (
+    <div className="mx-auto max-w-[820px] py-24 text-center">
+      <div className="font-mono text-[9.5px] tracking-[0.3em] text-ink-4">NOT FOUND</div>
+      <h1 className="mt-3 text-[24px] font-semibold tracking-tight text-ink">找不到这个{label}</h1>
+      <p className="mt-2 text-[12.5px] text-ink-3">它可能已被删除，或者链接不完整。</p>
+      <Button className="mt-5" onClick={() => navigate(href.sites())}>
+        返回站点
+      </Button>
+    </div>
+  );
+}
+
 function EditBar({ onSave }: { onSave: () => Promise<void> }) {
   const { dirty, saving, discard } = useStore();
   if (!dirty) return null;
@@ -76,12 +123,31 @@ function EditBar({ onSave }: { onSave: () => Promise<void> }) {
   );
 }
 
-function Shell() {
-  const { script, phase, error, dirty, save, reload } = useStore();
-  const route = useRoute();
-  const { theme, toggle } = useTheme();
-  const { scale, cycle } = useReadingScale();
-  const isMobile = useIsMobile();
+function Shell({
+  route,
+  theme,
+  onToggleTheme,
+  scale,
+  onCycleScale,
+  isMobile,
+}: {
+  route: Route;
+  theme: Theme;
+  onToggleTheme: () => void;
+  scale: ReadingScale;
+  onCycleScale: () => void;
+  isMobile: boolean;
+}) {
+  const {
+    script,
+    scriptId,
+    phase: scriptPhase,
+    error: scriptError,
+    dirty,
+    save,
+    reload,
+  } = useStore();
+  const { findSite, findProject, findScript } = useWorkspace();
   const toast = useToast();
 
   const [editing, setEditing] = useState(false);
@@ -89,22 +155,45 @@ function Shell() {
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [siteDialog, setSiteDialog] = useState<{ open: boolean; site?: SiteNode | null }>({
+    open: false,
+  });
+  const [projectDialog, setProjectDialog] = useState<{
+    open: boolean;
+    project?: ProjectNode | null;
+  }>({ open: false });
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const scriptRef = route.name === 'script' ? findScript(route.scriptId) : null;
+  const projectRef =
+    route.name === 'project' ? findProject(route.projectId) : (scriptRef ?? null);
+  const siteNode =
+    route.name === 'site' ? findSite(route.siteId) : (projectRef?.site ?? null);
+  const projectNode = projectRef?.project ?? null;
 
   const handleSave = async () => {
     const result = await save();
-    if (result.ok) toast('已保存到 data/script.json');
+    if (result.ok) toast('已保存');
     else toast(result.error || '保存失败', 'error');
   };
 
   useEffect(() => {
+    if (!scriptId) return;
+    if (consumeAutoEdit(scriptId)) setEditing(true);
+  }, [scriptId]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [route]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (mod && event.key.toLowerCase() === 'k') {
+      if (mod && event.key.toLowerCase() === 'k' && scriptId) {
         event.preventDefault();
         setSearchOpen(true);
       }
-      if (mod && event.key.toLowerCase() === 's') {
+      if (mod && event.key.toLowerCase() === 's' && scriptId) {
         event.preventDefault();
         void handleSave();
       }
@@ -113,95 +202,190 @@ function Shell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save]);
+  }, [scriptId, save]);
 
   useEffect(() => {
-    setMenuOpen(false);
-  }, [route]);
-
-  useEffect(() => {
-    const openImport = () => setImportOpen(true);
-    const openCreate = () => setCreateOpen(true);
-    window.addEventListener('scenario:import', openImport);
-    window.addEventListener('scenario:create', openCreate);
-    return () => {
-      window.removeEventListener('scenario:import', openImport);
-      window.removeEventListener('scenario:create', openCreate);
+    if (!dirty || !scriptId) return;
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement | null)?.closest?.(
+        'a[href^="#/"]',
+      ) as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const target = anchor.getAttribute('href') || '';
+      if (target.startsWith('#/script/')) {
+        const targetId = target.slice('#/script/'.length).split('/')[0];
+        if (decodeURIComponent(targetId) === scriptId) return;
+      }
+      if (!window.confirm('有未保存的修改，离开当前剧本会丢失。继续？')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
-  }, []);
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [dirty, scriptId]);
 
-  useEffect(() => {
-    if (route.name !== 'scene') setEditing(false);
-  }, [route.name]);
+  const startEditing = () => setEditing(true);
 
-  if (phase === 'loading') return <LoadingScreen />;
-  if (phase === 'error' || !script) {
-    return <ErrorScreen message={error} onRetry={() => void reload()} />;
+  const openCreateScript = () => {
+    if (dirty && !window.confirm('有未保存的修改，新建并切换剧本会丢失它们。继续？')) return;
+    setCreateOpen(true);
+  };
+
+  const crumbs: Crumb[] = [{ label: '站点', href: href.sites() }];
+  if (siteNode) crumbs.push({ label: siteNode.name, href: href.site(siteNode.id) });
+  if (projectNode) crumbs.push({ label: projectNode.name, href: href.project(projectNode.id) });
+  if (scriptRef) {
+    crumbs.push({
+      label: script?.meta.title || scriptRef.script.title,
+      href: href.script(scriptRef.script.id),
+    });
   }
 
   const currentScene =
-    route.name === 'scene' ? script.scenes.find((scene) => scene.id === route.id) : undefined;
+    route.name === 'script' && route.view === 'scene' && script
+      ? script.scenes.find((scene) => scene.id === route.sceneId)
+      : undefined;
 
-  const startEditing = () => {
-    setEditing(true);
-    if (route.name !== 'scene' && script.scenes[0]) {
-      navigate(`/scene/${script.scenes[0].id}`);
-    }
-  };
-
-  const toggleEditing = () => {
-    if (editing && dirty) toast('修改尚未保存，可在底部保存', 'info');
-    setEditing((value) => !value);
-  };
+  const createProjectId = projectNode?.id ?? scriptRef?.project.id ?? null;
+  const createProjectName = projectNode?.name ?? scriptRef?.project.name;
+  const dialogSiteId = siteNode?.id ?? projectRef?.site.id ?? '';
 
   return (
     <div className="relative z-10 min-h-screen">
       <TopBar
+        crumbs={crumbs}
         theme={theme}
-        onToggleTheme={toggle}
+        onToggleTheme={onToggleTheme}
         scale={scale}
-        onCycleScale={cycle}
+        onCycleScale={onCycleScale}
         editing={editing}
-        onToggleEdit={toggleEditing}
+        onToggleEdit={() => {
+          if (editing && dirty) toast('修改尚未保存，可在底部保存', 'info');
+          setEditing((value) => !value);
+        }}
         onSearch={() => setSearchOpen(true)}
         onImport={() => setImportOpen(true)}
-        onCreate={() => setCreateOpen(true)}
+        onCreateScript={
+          scriptId && createProjectId ? openCreateScript : undefined
+        }
         onOpenMenu={() => setMenuOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenScriptSettings={scriptId ? () => setSettingsOpen(true) : undefined}
+        onOpenProjectSettings={
+          projectNode ? () => setProjectDialog({ open: true, project: projectNode }) : undefined
+        }
+        onOpenSiteSettings={
+          siteNode ? () => setSiteDialog({ open: true, site: siteNode }) : undefined
+        }
       />
 
       <div className="mx-auto flex max-w-[1540px] items-start">
         <Sidebar route={route} />
 
         <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 sm:py-10 xl:px-10">
-          {route.name === 'overview' ? (
-            <Overview
-              onImport={() => setImportOpen(true)}
-              onCreate={() => setCreateOpen(true)}
-              onToggleEdit={startEditing}
-            />
+          {route.name === 'sites' ? (
+            <SitesView onCreate={() => setSiteDialog({ open: true, site: null })} />
           ) : null}
-          {route.name === 'characters' ? <CharactersView editing={editing} /> : null}
-          {route.name === 'scene' ? (
-            <SceneView sceneId={route.id} beatId={route.beatId} editing={editing} />
+
+          {route.name === 'site' ? (
+            siteNode ? (
+              <SiteView
+                site={siteNode}
+                onCreateProject={() => setProjectDialog({ open: true, project: null })}
+                onEdit={() => setSiteDialog({ open: true, site: siteNode })}
+              />
+            ) : (
+              <NotFound label="站点" />
+            )
+          ) : null}
+
+          {route.name === 'project' ? (
+            projectNode && siteNode ? (
+              <ProjectView
+                project={projectNode}
+                site={siteNode}
+                onCreateScript={openCreateScript}
+                onEdit={() => setProjectDialog({ open: true, project: projectNode })}
+              />
+            ) : (
+              <NotFound label="项目" />
+            )
+          ) : null}
+
+          {route.name === 'script' ? (
+            scriptPhase === 'loading' ? (
+              <div className="mx-auto max-w-[820px] py-20 text-center">
+                <div className="mx-auto h-8 w-8 animate-pulse rounded-lg bg-accent/30" />
+                <p className="mt-4 font-mono text-[9px] tracking-[0.2em] text-ink-4">
+                  LOADING SCRIPT…
+                </p>
+              </div>
+            ) : scriptPhase === 'error' || !script ? (
+              <InlineError message={scriptError} onRetry={() => void reload()} />
+            ) : (
+              <>
+                {route.view === 'overview' ? (
+                  <Overview
+                    onImport={() => setImportOpen(true)}
+                    onCreateScript={openCreateScript}
+                    onToggleEdit={startEditing}
+                  />
+                ) : null}
+                {route.view === 'characters' ? <CharactersView editing={editing} /> : null}
+                {route.view === 'scene' && route.sceneId ? (
+                  <SceneView
+                    sceneId={route.sceneId}
+                    beatId={route.beatId}
+                    editing={editing}
+                  />
+                ) : null}
+              </>
+            )
           ) : null}
         </main>
 
-        {currentScene ? <Rail scene={currentScene} /> : null}
+        {route.name === 'script' && route.view === 'scene' && currentScene && scriptId ? (
+          <Rail scene={currentScene} scriptId={scriptId} />
+        ) : null}
       </div>
 
       <EditBar onSave={handleSave} />
+
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
-      <CreateDialog
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onCreated={(sceneId) => {
-          setEditing(true);
-          navigate(`/scene/${sceneId}`);
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <SiteDialog
+        open={siteDialog.open}
+        site={siteDialog.site}
+        onClose={() => setSiteDialog({ open: false })}
+        onSaved={(siteId, created) => {
+          if (created) navigate(href.site(siteId));
         }}
       />
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <ProjectDialog
+        open={projectDialog.open}
+        project={projectDialog.project}
+        siteId={dialogSiteId}
+        onClose={() => setProjectDialog({ open: false })}
+        onSaved={(projectId, created) => {
+          if (created) navigate(href.project(projectId));
+        }}
+      />
+
+      {createProjectId ? (
+        <CreateDialog
+          open={createOpen}
+          projectId={createProjectId}
+          projectName={createProjectName}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(newScriptId, sceneId) => {
+            requestAutoEdit(newScriptId);
+            navigate(sceneId ? href.scene(newScriptId, sceneId) : href.script(newScriptId));
+          }}
+        />
+      ) : null}
 
       {menuOpen && isMobile ? (
         <div className="no-print fixed inset-0 z-[65] lg:hidden">
@@ -226,6 +410,36 @@ function Shell() {
   );
 }
 
+function WorkspaceShell() {
+  const { phase, error, refresh } = useWorkspace();
+  const route = useRoute();
+  const { theme, toggle } = useTheme();
+  const { scale, cycle } = useReadingScale();
+  const isMobile = useIsMobile();
+
+  const scriptId = route.name === 'script' ? route.scriptId : null;
+
+  if (phase === 'loading') return <LoadingScreen />;
+  if (phase === 'error') {
+    return <ErrorScreen message={error} onRetry={() => void refresh()} />;
+  }
+
+  return (
+    <StoreProvider key={scriptId ?? 'no-script'} scriptId={scriptId}>
+      <ToastProvider>
+        <Shell
+          route={route}
+          theme={theme}
+          onToggleTheme={toggle}
+          scale={scale}
+          onCycleScale={cycle}
+          isMobile={isMobile}
+        />
+      </ToastProvider>
+    </StoreProvider>
+  );
+}
+
 function AuthGate() {
   const { status, login } = useAuth();
 
@@ -233,11 +447,9 @@ function AuthGate() {
   if (status === 'locked') return <LoginScreen onSubmit={login} />;
 
   return (
-    <StoreProvider>
-      <ToastProvider>
-        <Shell />
-      </ToastProvider>
-    </StoreProvider>
+    <WorkspaceProvider>
+      <WorkspaceShell />
+    </WorkspaceProvider>
   );
 }
 

@@ -29,8 +29,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   return (
     <Modal open={open} onClose={onClose} width="max-w-[560px]" label="项目设置">
       <ModalHeader
-        title="项目设置"
-        desc="这些信息会出现在总览页与导出的文件里。"
+        title="剧本设置"
+        desc="标题、副标题与一句话简介，会出现在剧本总览与导出文件里。"
         onClose={onClose}
         icon={<Settings2 size={15} />}
       />

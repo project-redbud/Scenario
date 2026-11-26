@@ -5,6 +5,7 @@ release/
 .qa/
 data/backups/
 data/archive/
+data/script.legacy.json
 data/.access-key
 data/.auth-secret
 *.log

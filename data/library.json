@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-26T16:16:46.488Z",
+  "sites": [
+    {
+      "id": "site_1cae74713b",
+      "name": "天象宇宙",
+      "description": "天象系列的世界观与角色档案。",
+      "color": "#2f6feb",
+      "createdAt": "2026-11-26T16:04:36.615Z",
+      "updatedAt": "2026-11-26T16:16:46.488Z",
+      "projects": [
+        {
+          "id": "proj_86ca7c5c0d",
+          "name": "第一章 · 天象楼",
+          "description": "天象楼事件的完整章节。",
+          "status": "制作中",
+          "color": "#8b5cf6",
+          "createdAt": "2026-11-26T16:04:36.615Z",
+          "updatedAt": "2026-11-26T16:16:46.488Z",
+          "scripts": [
+            {
+              "id": "scr_a076728206",
+              "title": "星盘",
+              "subtitle": "第一章 · 天象楼",
+              "createdAt": "2026-11-26T16:04:36.625Z",
+              "updatedAt": "2026-11-26T16:04:36.615Z",
+              "stats": {
+                "scenes": 1,
+                "beats": 8,
+                "lines": 23,
+                "dialogue": 8,
+                "words": 1117
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

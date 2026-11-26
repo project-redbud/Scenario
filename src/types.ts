@@ -46,10 +46,63 @@ export interface Script {
   scenes: Scene[];
 }
 
+/* ---------------- 站点 / 项目 / 剧本 ---------------- */
+
+export interface ScriptStats {
+  scenes: number;
+  beats: number;
+  lines: number;
+  dialogue?: number;
+  words: number;
+}
+
+export interface ScriptSummary {
+  id: string;
+  title: string;
+  subtitle: string;
+  createdAt: string;
+  updatedAt: string;
+  stats: ScriptStats;
+}
+
+export interface ProjectNode {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  color: string;
+  createdAt: string;
+  updatedAt: string;
+  scripts: ScriptSummary[];
+}
+
+export interface SiteNode {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  createdAt: string;
+  updatedAt: string;
+  projects: ProjectNode[];
+}
+
+export interface Library {
+  version: number;
+  updatedAt: string;
+  sites: SiteNode[];
+}
+
 export type Route =
-  | { name: 'overview' }
-  | { name: 'characters' }
-  | { name: 'scene'; id: string; beatId?: string };
+  | { name: 'sites' }
+  | { name: 'site'; siteId: string }
+  | { name: 'project'; projectId: string }
+  | {
+      name: 'script';
+      scriptId: string;
+      view: 'overview' | 'scene' | 'characters';
+      sceneId?: string;
+      beatId?: string;
+    };
 
 export interface Stats {
   scenes: number;

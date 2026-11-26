@@ -17,6 +17,7 @@ import {
   sceneStats,
   takePendingLine,
 } from '../lib/utils';
+import { href } from '../lib/hooks';
 import { Avatar, Button, Chip, IconButton, useToast } from './ui';
 import { LineEditor, LineView } from './Line';
 
@@ -27,7 +28,7 @@ interface Props {
 }
 
 export function SceneView({ sceneId, beatId, editing }: Props) {
-  const { script, actions } = useStore();
+  const { script, scriptId, actions } = useStore();
   const toast = useToast();
   const scene = script?.scenes.find((item) => item.id === sceneId);
   const index = script ? script.scenes.findIndex((item) => item.id === sceneId) : -1;
@@ -56,14 +57,14 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
     return () => window.clearTimeout(timer);
   }, [scene?.id, beatId]);
 
-  if (!script || !scene) {
+  if (!script || !scriptId || !scene) {
     return (
       <div className="mx-auto max-w-[820px] py-24 text-center">
         <div className="font-mono text-[9.5px] tracking-[0.3em] text-ink-4">SCENE NOT FOUND</div>
         <h1 className="mt-3 text-[24px] font-semibold tracking-tight text-ink">找不到这一场</h1>
         <p className="mt-2 text-[12.5px] text-ink-3">它可能已被删除，或者链接不完整。</p>
-        <Button className="mt-5" onClick={() => (window.location.hash = '/overview')}>
-          返回总览
+        <Button className="mt-5" onClick={() => (window.location.hash = href.sites())}>
+          返回站点
         </Button>
       </div>
     );
@@ -81,15 +82,19 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
   };
 
   const addScene = () => {
-    const id = actions.addScene();
-    window.setTimeout(() => (window.location.hash = `/scene/${id}`), 30);
+    const sceneId = actions.addScene();
+    window.setTimeout(() => {
+      window.location.hash = href.scene(scriptId, sceneId);
+    }, 30);
   };
 
   const deleteScene = () => {
     if (!window.confirm(`删除「${scene.title}」及其 ${scene.beats.length} 个分镜？`)) return;
     actions.removeScene(scene.id);
     const remain = script.scenes.filter((item) => item.id !== scene.id);
-    window.location.hash = remain[0] ? `/scene/${remain[0].id}` : '/overview';
+    window.location.hash = remain[0]
+      ? href.scene(scriptId, remain[0].id)
+      : href.script(scriptId);
     toast('场景已删除');
   };
 
@@ -110,7 +115,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
     <div className="anim-in mx-auto w-full max-w-[820px]">
       <header>
         <div className="flex items-center gap-1.5 text-[10.5px] text-ink-4">
-          <a href="#/overview" className="transition-colors hover:text-ink">
+          <a href={href.script(scriptId)} className="transition-colors hover:text-ink">
             剧本
           </a>
           <ChevronRight size={11} />
@@ -317,7 +322,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
         <nav className="mt-14 grid gap-3 border-t border-line pt-6 sm:grid-cols-2">
           {prev ? (
             <a
-              href={`#/scene/${prev.id}`}
+              href={href.scene(scriptId, prev.id)}
               className="group rounded-xl border border-line bg-surface p-4 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_12px_30px_-20px_rgba(20,18,12,0.4)]"
             >
               <div className="flex items-center gap-1 font-mono text-[8.5px] tracking-[0.18em] text-ink-4">
@@ -333,7 +338,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
           )}
           {next ? (
             <a
-              href={`#/scene/${next.id}`}
+              href={href.scene(scriptId, next.id)}
               className="group rounded-xl border border-line bg-surface p-4 text-right transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_12px_30px_-20px_rgba(20,18,12,0.4)]"
             >
               <div className="flex items-center justify-end gap-1 font-mono text-[8.5px] tracking-[0.18em] text-ink-4">
@@ -352,7 +357,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
         <div className="mt-14 flex items-center justify-between border-t border-line pt-6">
           <span className="font-mono text-[9px] tracking-[0.18em] text-ink-4">END OF SCRIPT</span>
           <a
-            href="#/overview"
+            href={href.script(scriptId)}
             className="text-[11.5px] text-ink-3 transition-colors hover:text-accent"
           >
             返回剧本总览 →
@@ -379,7 +384,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function SceneForm({ scene }: { scene: Scene }) {
-  const { script, actions } = useStore();
+  const { script, scriptId, actions } = useStore();
   if (!script) return null;
 
   const patch = (value: Partial<Scene>) => actions.patchScene(scene.id, value);

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
+  ChevronRight,
   Clapperboard,
-  Download,
   Eye,
   FileJson,
   FilePlus2,
@@ -20,13 +20,20 @@ import {
   Type,
 } from 'lucide-react';
 import { serializeScript } from '../../shared/parser.js';
-import type { ReadingScale, Theme } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
+import type { ReadingScale, Theme } from '../lib/hooks';
+import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { cn, downloadFile } from '../lib/utils';
 import { Button, IconButton, useToast } from './ui';
 
+export interface Crumb {
+  label: string;
+  href?: string;
+}
+
 interface Props {
+  crumbs: Crumb[];
   theme: Theme;
   onToggleTheme: () => void;
   scale: ReadingScale;
@@ -35,9 +42,11 @@ interface Props {
   onToggleEdit: () => void;
   onSearch: () => void;
   onImport: () => void;
-  onCreate: () => void;
+  onCreateScript?: () => void;
   onOpenMenu: () => void;
-  onOpenSettings: () => void;
+  onOpenScriptSettings?: () => void;
+  onOpenProjectSettings?: () => void;
+  onOpenSiteSettings?: () => void;
 }
 
 const SCALE_LABEL: Record<ReadingScale, string> = {
@@ -47,6 +56,7 @@ const SCALE_LABEL: Record<ReadingScale, string> = {
 };
 
 export function TopBar({
+  crumbs,
   theme,
   onToggleTheme,
   scale,
@@ -55,9 +65,11 @@ export function TopBar({
   onToggleEdit,
   onSearch,
   onImport,
-  onCreate,
+  onCreateScript,
   onOpenMenu,
-  onOpenSettings,
+  onOpenScriptSettings,
+  onOpenProjectSettings,
+  onOpenSiteSettings,
 }: Props) {
   const { script, save, saving, dirty, reload } = useStore();
   const { logout } = useAuth();
@@ -74,15 +86,14 @@ export function TopBar({
     return () => document.removeEventListener('mousedown', onDown);
   }, [menuOpen]);
 
-  if (!script) return null;
-
   const handleSave = async () => {
     const result = await save();
-    if (result.ok) toast('已保存到 data/script.json');
+    if (result.ok) toast('已保存');
     else toast(result.error || '保存失败', 'error');
   };
 
   const exportMarkdown = () => {
+    if (!script) return;
     const text = serializeScript(script);
     downloadFile(`${script.meta.title || '剧本'}.md`, text, 'text/markdown');
     setMenuOpen(false);
@@ -90,6 +101,7 @@ export function TopBar({
   };
 
   const exportJson = () => {
+    if (!script) return;
     downloadFile(
       `${script.meta.title || '剧本'}.json`,
       JSON.stringify(script, null, 2),
@@ -112,6 +124,18 @@ export function TopBar({
     await logout();
   };
 
+  const settingsItems = [
+    onOpenScriptSettings && script
+      ? { icon: <FileText size={13} />, label: '剧本设置', action: onOpenScriptSettings }
+      : null,
+    onOpenProjectSettings
+      ? { icon: <Settings2 size={13} />, label: '项目设置', action: onOpenProjectSettings }
+      : null,
+    onOpenSiteSettings
+      ? { icon: <Settings2 size={13} />, label: '站点设置', action: onOpenSiteSettings }
+      : null,
+  ].filter(Boolean) as Array<{ icon: ReactNode; label: string; action: () => void }>;
+
   return (
     <header className="glass no-print sticky top-0 z-40 border-b border-line">
       <div className="mx-auto flex h-14 max-w-[1540px] items-center gap-2 px-3 sm:px-5">
@@ -119,41 +143,73 @@ export function TopBar({
           <Menu size={16} />
         </IconButton>
 
-        <a href="#/overview" className="flex shrink-0 items-center gap-2.5">
+        <a href={href.sites()} className="flex shrink-0 items-center gap-2.5">
           <span className="grid h-7 w-7 place-items-center rounded-[8px] bg-accent text-white shadow-[0_1px_2px_rgba(20,20,20,0.18)] dark:text-[#0b0d12]">
             <Clapperboard size={15} strokeWidth={2.2} />
           </span>
-          <span className="text-[13.5px] font-semibold tracking-tight text-ink">剧本工作台</span>
+          <span className="hidden text-[13.5px] font-semibold tracking-tight text-ink sm:inline">
+            剧本工作台
+          </span>
         </a>
 
         <span className="mx-1.5 hidden h-4 w-px bg-line sm:block" />
-        <div className="hidden min-w-0 items-baseline gap-2 sm:flex">
-          <span className="truncate text-[12.5px] font-medium text-ink-2">{script.meta.title}</span>
-          <span className="hidden truncate text-[11px] text-ink-4 md:inline">
-            {script.meta.subtitle}
-          </span>
-        </div>
+
+        <nav className="hidden min-w-0 items-center gap-1.5 sm:flex">
+          {crumbs.map((crumb, index) => {
+            const last = index === crumbs.length - 1;
+            return (
+              <Fragment key={`${crumb.label}-${index}`}>
+                {index > 0 ? <ChevronRight size={11} className="shrink-0 text-ink-4" /> : null}
+                {crumb.href && !last ? (
+                  <a
+                    href={crumb.href}
+                    className="max-w-[150px] truncate text-[11.5px] text-ink-3 transition-colors hover:text-ink"
+                  >
+                    {crumb.label}
+                  </a>
+                ) : (
+                  <span
+                    className={cn(
+                      'max-w-[220px] truncate',
+                      last
+                        ? 'text-[12px] font-medium text-ink'
+                        : 'text-[11.5px] text-ink-3',
+                    )}
+                  >
+                    {crumb.label}
+                  </span>
+                )}
+              </Fragment>
+            );
+          })}
+        </nav>
 
         <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onSearch}
-            className="mr-1 hidden h-8 w-[176px] items-center justify-between gap-2 rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink sm:flex"
-          >
-            <span className="flex items-center gap-1.5">
-              <Search size={13} />
-              搜索剧本
-            </span>
-            <kbd className="kbd">⌘K</kbd>
-          </button>
-          <IconButton className="sm:hidden" onClick={onSearch} aria-label="搜索">
-            <Search size={16} />
-          </IconButton>
+          {script ? (
+            <button
+              type="button"
+              onClick={onSearch}
+              className="mr-1 hidden h-8 w-[168px] items-center justify-between gap-2 rounded-lg border border-line bg-surface/70 px-2.5 text-[12px] text-ink-3 transition-colors hover:border-line-strong hover:text-ink sm:flex"
+            >
+              <span className="flex items-center gap-1.5">
+                <Search size={13} />
+                搜索剧本
+              </span>
+              <kbd className="kbd">⌘K</kbd>
+            </button>
+          ) : null}
+          {script ? (
+            <IconButton className="sm:hidden" onClick={onSearch} aria-label="搜索">
+              <Search size={16} />
+            </IconButton>
+          ) : null}
 
-          <Button variant="ghost" onClick={onImport} className="gap-1.5">
-            <FileUp size={14} />
-            <span className="hidden md:inline">导入</span>
-          </Button>
+          {script ? (
+            <Button variant="ghost" onClick={onImport} className="gap-1.5">
+              <FileUp size={14} />
+              <span className="hidden md:inline">导入</span>
+            </Button>
+          ) : null}
 
           <div className="mx-1 hidden h-4 w-px bg-line sm:block" />
 
@@ -172,7 +228,7 @@ export function TopBar({
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </IconButton>
 
-          {dirty ? (
+          {script && dirty ? (
             <Button
               variant="soft"
               onClick={handleSave}
@@ -185,61 +241,77 @@ export function TopBar({
             </Button>
           ) : null}
 
-          <Button
-            variant={editing ? 'soft' : 'outline'}
-            onClick={onToggleEdit}
-            className="ml-1 gap-1.5"
-          >
-            {editing ? <Eye size={13} /> : <PenLine size={13} />}
-            <span className="hidden sm:inline">{editing ? '退出编辑' : '编辑'}</span>
-          </Button>
+          {script ? (
+            <Button
+              variant={editing ? 'soft' : 'outline'}
+              onClick={onToggleEdit}
+              className="ml-1 gap-1.5"
+            >
+              {editing ? <Eye size={13} /> : <PenLine size={13} />}
+              <span className="hidden sm:inline">{editing ? '退出编辑' : '编辑'}</span>
+            </Button>
+          ) : null}
 
           <div className="relative ml-0.5" ref={menuRef}>
             <IconButton
-              onClick={() => setMenuOpen((v) => !v)}
+              onClick={() => setMenuOpen((value) => !value)}
               aria-label="更多操作"
               className={cn(menuOpen && 'bg-ink/5 text-ink')}
             >
               <MoreHorizontal size={16} />
             </IconButton>
             {menuOpen ? (
-              <div className="anim-pop absolute right-0 top-9 w-[196px] overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-[0_16px_50px_-16px_rgba(15,14,10,0.3)]">
-                <MenuItem
-                  icon={<FilePlus2 size={13} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onCreate();
-                  }}
-                >
-                  新建剧本…
-                </MenuItem>
-                <MenuItem
-                  icon={<Settings2 size={13} />}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenSettings();
-                  }}
-                >
-                  项目设置
-                </MenuItem>
-                <div className="my-1 h-px bg-line" />
-                <MenuItem icon={<FileText size={13} />} onClick={exportMarkdown}>
-                  导出 Markdown
-                </MenuItem>
-                <MenuItem icon={<FileJson size={13} />} onClick={exportJson}>
-                  导出 JSON
-                </MenuItem>
-                <div className="my-1 h-px bg-line" />
-                <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
-                  从磁盘重新载入
-                </MenuItem>
+              <div className="anim-pop absolute right-0 top-9 w-[204px] overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-[0_16px_50px_-16px_rgba(15,14,10,0.3)]">
+                {onCreateScript ? (
+                  <MenuItem
+                    icon={<FilePlus2 size={13} />}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onCreateScript();
+                    }}
+                  >
+                    新增剧本…
+                  </MenuItem>
+                ) : null}
+
+                {settingsItems.map((item) => (
+                  <MenuItem
+                    key={item.label}
+                    icon={item.icon}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      item.action();
+                    }}
+                  >
+                    {item.label}
+                  </MenuItem>
+                ))}
+
+                {script ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
+                    <MenuItem icon={<FileText size={13} />} onClick={exportMarkdown}>
+                      导出 Markdown
+                    </MenuItem>
+                    <MenuItem icon={<FileJson size={13} />} onClick={exportJson}>
+                      导出 JSON
+                    </MenuItem>
+                    <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
+                      从磁盘重新载入
+                    </MenuItem>
+                  </>
+                ) : null}
+
                 <div className="my-1 h-px bg-line" />
                 <MenuItem icon={<LogOut size={13} />} onClick={() => void handleLogout()} danger>
                   退出登录
                 </MenuItem>
-                <div className="px-2.5 pb-1.5 pt-2 text-[10px] leading-relaxed text-ink-4">
-                  更新于 {new Date(script.meta.updatedAt).toLocaleString('zh-CN', { hour12: false })}
-                </div>
+                {script ? (
+                  <div className="px-2.5 pb-1.5 pt-2 text-[10px] leading-relaxed text-ink-4">
+                    更新于{' '}
+                    {new Date(script.meta.updatedAt).toLocaleString('zh-CN', { hour12: false })}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -266,9 +338,7 @@ function MenuItem({
       onClick={onClick}
       className={cn(
         'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors',
-        danger
-          ? 'text-danger hover:bg-danger/10'
-          : 'text-ink-2 hover:bg-ink/5 hover:text-ink',
+        danger ? 'text-danger hover:bg-danger/10' : 'text-ink-2 hover:bg-ink/5 hover:text-ink',
       )}
     >
       {icon}

@@ -3,13 +3,34 @@ import type { Route } from '../types';
 
 export function parseHash(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '');
-  const [head, id, beatId] = raw.split('/');
-  if (head === 'scene' && id) {
-    return { name: 'scene', id: decodeURIComponent(id), beatId: beatId || undefined };
+  const parts = raw.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  const [head, id, sub, sceneId, beatId] = parts;
+
+  if (head === 'site' && id) return { name: 'site', siteId: id };
+  if (head === 'project' && id) return { name: 'project', projectId: id };
+  if (head === 'script' && id) {
+    if (sub === 'scene' && sceneId) {
+      return { name: 'script', scriptId: id, view: 'scene', sceneId, beatId };
+    }
+    if (sub === 'characters') {
+      return { name: 'script', scriptId: id, view: 'characters' };
+    }
+    return { name: 'script', scriptId: id, view: 'overview' };
   }
-  if (head === 'characters') return { name: 'characters' };
-  return { name: 'overview' };
+  return { name: 'sites' };
 }
+
+export const href = {
+  sites: () => '#/',
+  site: (siteId: string) => `#/site/${encodeURIComponent(siteId)}`,
+  project: (projectId: string) => `#/project/${encodeURIComponent(projectId)}`,
+  script: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}`,
+  scene: (scriptId: string, sceneId: string, beatId?: string) =>
+    `#/script/${encodeURIComponent(scriptId)}/scene/${encodeURIComponent(sceneId)}${
+      beatId ? `/${encodeURIComponent(beatId)}` : ''
+    }`,
+  characters: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/characters`,
+};
 
 export function navigate(path: string): void {
   const target = path.startsWith('#') ? path : `#${path}`;

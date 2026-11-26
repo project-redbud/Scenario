@@ -149,3 +149,16 @@ export function flashElement(el: HTMLElement | null): void {
   el.classList.add('hit-flash');
   window.setTimeout(() => el.classList.remove('hit-flash'), 2300);
 }
+
+/* 新建剧本后自动进入编辑模式（跨路由重置） */
+let autoEditScriptId: string | null = null;
+
+export function requestAutoEdit(scriptId: string): void {
+  autoEditScriptId = scriptId;
+}
+
+export function consumeAutoEdit(scriptId: string): boolean {
+  if (autoEditScriptId !== scriptId) return false;
+  autoEditScriptId = null;
+  return true;
+}

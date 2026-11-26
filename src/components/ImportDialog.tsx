@@ -3,6 +3,7 @@ import { FileUp, Sparkles, Upload, X } from 'lucide-react';
 import { parseScript } from '../../shared/parser.js';
 import { fetchSample } from '../lib/api';
 import { useDebounced } from '../lib/hooks';
+import { href } from '../lib/hooks';
 import { useStore, type ImportMode } from '../lib/store';
 import type { Character, Scene } from '../types';
 import { cn, pad2, truncate } from '../lib/utils';
@@ -32,7 +33,7 @@ interface ParsedScript {
 }
 
 export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { script, dirty, actions } = useStore();
+  const { script, scriptId, dirty, actions } = useStore();
   const toast = useToast();
   const [text, setText] = useState('');
   const [mode, setMode] = useState<ImportMode>('replace');
@@ -49,7 +50,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (open) setMode('replace');
   }, [open]);
 
-  if (!script) return null;
+  if (!script || !scriptId) return null;
 
   const loadSample = async () => {
     setLoading(true);
@@ -81,7 +82,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       mode,
     );
     onClose();
-    window.location.hash = '/overview';
+    window.location.hash = href.script(scriptId);
     toast(
       mode === 'replace'
         ? `已替换为 ${parsed.scenes.length} 场，点击保存写入磁盘`

@@ -10,11 +10,10 @@ import {
 import { CHARACTER_COLORS, NARRATOR_LABELS } from '../../shared/parser.js';
 import type { Character, LineType, Scene, Script, ScriptLine } from '../types';
 import {
-  createScript as apiCreateScript,
   fetchScript,
   saveScript as apiSave,
-  type CreateScriptPayload,
 } from './api';
+import { useWorkspace } from './workspace';
 import { newBeat, newScene, uid } from './utils';
 
 type SaveResult = { ok: boolean; error?: string };
@@ -42,6 +41,7 @@ interface Actions {
 }
 
 interface StoreValue {
+  scriptId: string | null;
   script: Script | null;
   dirty: boolean;
   saving: boolean;
@@ -51,9 +51,6 @@ interface StoreValue {
   save: () => Promise<SaveResult>;
   discard: () => void;
   reload: () => Promise<void>;
-  createScript: (
-    payload: CreateScriptPayload,
-  ) => Promise<{ ok: boolean; error?: string; sceneId?: string }>;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -117,28 +114,45 @@ function withAllSpeakers(script: Script): Script {
   return { ...script, characters, scenes };
 }
 
-export function StoreProvider({ children }: { children: ReactNode }) {
+export function StoreProvider({
+  scriptId,
+  children,
+}: {
+  scriptId: string | null;
+  children: ReactNode;
+}) {
+  const { refresh: refreshTree } = useWorkspace();
   const [script, setScript] = useState<Script | null>(null);
   const [baseline, setBaseline] = useState<Script | null>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>(
+    scriptId ? 'loading' : 'ready',
+  );
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
+    if (!scriptId) {
+      setScript(null);
+      setBaseline(null);
+      setDirty(false);
+      setError('');
+      setPhase('ready');
+      return;
+    }
     setPhase('loading');
     setError('');
     try {
-      const data = await fetchScript();
+      const data = await fetchScript(scriptId);
       setScript(data);
       setBaseline(data);
       setDirty(false);
       setPhase('ready');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '无法连接到剧本服务');
+      setError(err instanceof Error ? err.message : '无法读取剧本');
       setPhase('error');
     }
-  }, []);
+  }, [scriptId]);
 
   useEffect(() => {
     void load();
@@ -485,11 +499,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const save = useCallback(async (): Promise<SaveResult> => {
-    if (!script) return { ok: false, error: '剧本尚未加载' };
+    if (!script || !scriptId) return { ok: false, error: '剧本尚未加载' };
     const prepared = withAllSpeakers(script);
     setSaving(true);
     try {
-      const result = await apiSave(prepared);
+      const result = await apiSave(scriptId, prepared);
       const saved = result.script || {
         ...prepared,
         meta: { ...prepared.meta, updatedAt: result.updatedAt },
@@ -497,26 +511,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setScript(saved);
       setBaseline(saved);
       setDirty(false);
+      await refreshTree();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : '保存失败' };
     } finally {
       setSaving(false);
     }
-  }, [script]);
-
-  const createScript = useCallback<StoreValue['createScript']>(async (payload) => {
-    try {
-      const next = await apiCreateScript(payload);
-      setScript(next);
-      setBaseline(next);
-      setDirty(false);
-      setPhase('ready');
-      return { ok: true, sceneId: next.scenes[0]?.id };
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : '创建剧本失败' };
-    }
-  }, []);
+  }, [script, scriptId, refreshTree]);
 
   const discard = useCallback(() => {
     if (!baseline) return;
@@ -569,6 +571,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<StoreValue>(
     () => ({
+      scriptId,
       script,
       dirty,
       saving,
@@ -578,9 +581,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       save,
       discard,
       reload: load,
-      createScript,
     }),
-    [script, dirty, saving, phase, error, actions, save, discard, load, createScript],
+    [scriptId, script, dirty, saving, phase, error, actions, save, discard, load],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

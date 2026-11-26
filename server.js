@@ -20,9 +20,10 @@ import { CHARACTER_COLORS, serializeScript } from './shared/parser.js';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(ROOT, 'dist');
 const DATA_DIR = path.join(ROOT, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'script.json');
+const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+const SCRIPTS_DIR = path.join(DATA_DIR, 'scripts');
+const LEGACY_SCRIPT_FILE = path.join(DATA_DIR, 'script.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
-const ARCHIVE_DIR = path.join(DATA_DIR, 'archive');
 const SAMPLE_FILE = path.join(ROOT, 'scripts', 'sample-script.txt');
 const KEY_FILE = path.join(DATA_DIR, '.access-key');
 const SECRET_FILE = path.join(DATA_DIR, '.auth-secret');
@@ -163,18 +164,201 @@ function clearLoginFailures(ip) {
   loginAttempts.delete(ip);
 }
 
-/* ---------------- 新建 / 归档 ---------------- */
+/* ---------------- 站点 / 项目 / 剧本 ---------------- */
 
-async function archiveCurrentScript() {
+const NODE_COLORS = ['#2f6feb', '#8b5cf6', '#d97706', '#0f9488', '#db2777', '#4d7c0f'];
+
+const nowIso = () => new Date().toISOString();
+
+function cleanName(value, fallback = '') {
+  const text = asText(value, 80).trim();
+  return text || fallback;
+}
+
+function cleanColor(value, fallback) {
+  const text = asText(value, 16).trim();
+  return /^#[0-9a-fA-F]{6}$/.test(text) ? text.toLowerCase() : fallback;
+}
+
+const scriptFile = (scriptId) => path.join(SCRIPTS_DIR, `${scriptId}.json`);
+
+async function atomicWrite(file, data) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
+  await fs.rename(tmp, file);
+}
+
+function countScript(script) {
+  let beats = 0;
+  let lines = 0;
+  let dialogue = 0;
+  let words = 0;
+  for (const scene of script.scenes || []) {
+    for (const beat of scene.beats || []) {
+      beats += 1;
+      for (const line of beat.lines || []) {
+        lines += 1;
+        if (line.type === 'dialogue') dialogue += 1;
+        words += (line.text || '').replace(/\s/g, '').length;
+        words += (line.cue || '').replace(/\s/g, '').length;
+      }
+    }
+  }
+  return {
+    scenes: (script.scenes || []).length,
+    beats,
+    lines,
+    dialogue,
+    words,
+  };
+}
+
+function scriptEntry(id, script, previous = null) {
+  return {
+    id,
+    title: asText(script.meta?.title, 80) || '未命名剧本',
+    subtitle: asText(script.meta?.subtitle, 120),
+    createdAt: previous?.createdAt || nowIso(),
+    updatedAt: script.meta?.updatedAt || nowIso(),
+    stats: countScript(script),
+  };
+}
+
+function findSite(library, siteId) {
+  return (library.sites || []).find((site) => site.id === siteId) || null;
+}
+
+function findProject(library, projectId) {
+  for (const site of library.sites || []) {
+    const project = (site.projects || []).find((item) => item.id === projectId);
+    if (project) return { site, project };
+  }
+  return null;
+}
+
+function findScript(library, scriptId) {
+  for (const site of library.sites || []) {
+    for (const project of site.projects || []) {
+      const entry = (project.scripts || []).find((item) => item.id === scriptId);
+      if (entry) return { site, project, entry };
+    }
+  }
+  return null;
+}
+
+let libraryCache = null;
+let libraryLoading = null;
+
+async function getLibrary() {
+  if (libraryCache) return libraryCache;
+  if (!libraryLoading) {
+    libraryLoading = (async () => {
+      try {
+        const raw = await fs.readFile(LIBRARY_FILE, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.sites)) throw new Error('library.json 格式不正确');
+        libraryCache = parsed;
+      } catch {
+        libraryCache = await migrateToLibrary();
+      }
+      return libraryCache;
+    })().finally(() => {
+      libraryLoading = null;
+    });
+  }
+  return libraryLoading;
+}
+
+async function saveLibrary(library) {
+  library.updatedAt = nowIso();
+  libraryCache = library;
+  await atomicWrite(LIBRARY_FILE, library);
+}
+
+async function migrateToLibrary() {
+  let script = null;
   try {
-    const text = await fs.readFile(DATA_FILE, 'utf8');
-    const data = JSON.parse(text);
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const slug = (asText(data.meta?.title, 40) || 'script').replace(/[\\/:*?"<>|\s]+/g, '-');
-    await fs.mkdir(ARCHIVE_DIR, { recursive: true });
-    await fs.writeFile(path.join(ARCHIVE_DIR, `${stamp}-${slug}.json`), text, 'utf8');
+    script = JSON.parse(await fs.readFile(LEGACY_SCRIPT_FILE, 'utf8'));
   } catch {
-    /* 没有旧稿时跳过 */
+    script = null;
+  }
+  if (!script || !Array.isArray(script.scenes)) {
+    const { buildSeedScript } = await import('./scripts/seed.mjs');
+    script = await buildSeedScript();
+  }
+
+  const stamp = nowIso();
+  script.meta = { ...(script.meta || {}), updatedAt: stamp };
+
+  const scriptId = newId('scr_');
+  await atomicWrite(scriptFile(scriptId), script);
+
+  const library = {
+    version: 1,
+    updatedAt: stamp,
+    sites: [
+      {
+        id: newId('site_'),
+        name: '我的站点',
+        description: '默认站点，可在站点设置中修改。',
+        color: NODE_COLORS[0],
+        createdAt: stamp,
+        updatedAt: stamp,
+        projects: [
+          {
+            id: newId('proj_'),
+            name: '默认项目',
+            description: '',
+            status: '制作中',
+            color: NODE_COLORS[1],
+            createdAt: stamp,
+            updatedAt: stamp,
+            scripts: [scriptEntry(scriptId, script)],
+          },
+        ],
+      },
+    ],
+  };
+
+  await saveLibrary(library);
+  try {
+    await fs.rename(LEGACY_SCRIPT_FILE, path.join(DATA_DIR, 'script.legacy.json'));
+  } catch {
+    /* 旧文件不存在时忽略 */
+  }
+  return library;
+}
+
+async function backupScript(scriptId) {
+  try {
+    const previous = await fs.readFile(scriptFile(scriptId), 'utf8');
+    const dir = path.join(BACKUP_DIR, scriptId);
+    await fs.mkdir(dir, { recursive: true });
+    const stamp = nowIso().replace(/[:.]/g, '-');
+    await fs.writeFile(path.join(dir, `script-${stamp}.json`), previous, 'utf8');
+    const files = (await fs.readdir(dir)).filter((file) => file.startsWith('script-')).sort();
+    const extra = files.length - MAX_BACKUPS;
+    for (let index = 0; index < extra; index += 1) {
+      await fs.unlink(path.join(dir, files[index])).catch(() => {});
+    }
+  } catch {
+    /* 首次保存没有旧版本 */
+  }
+}
+
+async function readScriptFile(scriptId) {
+  const raw = await fs.readFile(scriptFile(scriptId), 'utf8');
+  return JSON.parse(raw);
+}
+
+async function readJsonBody(req) {
+  const raw = await readBody(req);
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, '请求体不是合法 JSON');
   }
 }
 
@@ -284,47 +468,6 @@ function normalizeScript(input) {
   };
 }
 
-async function pruneBackups() {
-  try {
-    const files = (await fs.readdir(BACKUP_DIR))
-      .filter((f) => f.startsWith('script-') && f.endsWith('.json'))
-      .sort();
-    const extra = files.length - MAX_BACKUPS;
-    for (let i = 0; i < extra; i += 1) {
-      await fs.unlink(path.join(BACKUP_DIR, files[i])).catch(() => {});
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
-async function writeScript(script) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.mkdir(BACKUP_DIR, { recursive: true });
-  try {
-    const previous = await fs.readFile(DATA_FILE, 'utf8');
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    await fs.writeFile(path.join(BACKUP_DIR, `script-${stamp}.json`), previous, 'utf8');
-    await pruneBackups();
-  } catch {
-    /* 首次写入时没有旧文件 */
-  }
-  const tmp = path.join(DATA_DIR, `.script-${process.pid}.tmp`);
-  await fs.writeFile(tmp, JSON.stringify(script, null, 2), 'utf8');
-  await fs.rename(tmp, DATA_FILE);
-}
-
-async function readScriptText() {
-  try {
-    return await fs.readFile(DATA_FILE, 'utf8');
-  } catch {
-    const { buildSeedScript } = await import('./scripts/seed.mjs');
-    const script = await buildSeedScript();
-    await writeScript(script);
-    return JSON.stringify(script, null, 2);
-  }
-}
-
 function sendJson(res, status, payload, headers = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -404,6 +547,7 @@ async function serveStatic(req, res, pathname) {
 
 ACCESS_KEY = await loadAccessKey();
 AUTH_SECRET = await loadAuthSecret();
+const bootstrapLibrary = await getLibrary();
 
 const server = http.createServer(async (req, res) => {
   const startedAt = Date.now();
@@ -486,41 +630,180 @@ const server = http.createServer(async (req, res) => {
       throw new HttpError(401, '未授权：请先输入访问密钥');
     }
 
-    if (pathname === '/api/script/new' && req.method === 'POST') {
-      let body = {};
-      try {
-        body = JSON.parse((await readBody(req)) || '{}');
-      } catch {
-        throw new HttpError(400, '请求体不是合法 JSON');
-      }
-      const script = buildBlankScript(body);
-      await archiveCurrentScript();
-      await writeScript(script);
-      sendJson(res, 200, { ok: true, script });
+    if (pathname === '/api/tree' && req.method === 'GET') {
+      const library = await getLibrary();
+      sendJson(res, 200, library);
       return;
     }
 
-    if (pathname === '/api/script') {
+    if (pathname === '/api/sites' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const library = await getLibrary();
+      const stamp = nowIso();
+      const site = {
+        id: newId('site_'),
+        name: cleanName(body.name, '未命名站点'),
+        description: asText(body.description, 400).trim(),
+        color: cleanColor(body.color, NODE_COLORS[library.sites.length % NODE_COLORS.length]),
+        createdAt: stamp,
+        updatedAt: stamp,
+        projects: [],
+      };
+      library.sites.unshift(site);
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, site });
+      return;
+    }
+
+    const siteMatch = pathname.match(/^\/api\/sites\/([^/]+)$/);
+    if (siteMatch) {
+      const siteId = decodeURIComponent(siteMatch[1]);
+      const library = await getLibrary();
+      const site = findSite(library, siteId);
+      if (!site) throw new HttpError(404, '站点不存在');
       if (req.method === 'GET') {
-        const text = await readScriptText();
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store',
-        });
-        res.end(text);
+        sendJson(res, 200, site);
         return;
       }
       if (req.method === 'PUT') {
-        const raw = await readBody(req);
-        let parsed;
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          throw new HttpError(400, '请求体不是合法 JSON');
+        const body = await readJsonBody(req);
+        if (body.name !== undefined) site.name = cleanName(body.name, site.name);
+        if (body.description !== undefined) {
+          site.description = asText(body.description, 400).trim();
         }
-        const script = normalizeScript(parsed);
-        await writeScript(script);
-        sendJson(res, 200, { ok: true, updatedAt: script.meta.updatedAt, script });
+        if (body.color !== undefined) site.color = cleanColor(body.color, site.color);
+        site.updatedAt = nowIso();
+        await saveLibrary(library);
+        sendJson(res, 200, { ok: true, site });
+        return;
+      }
+      res.writeHead(405, { Allow: 'GET, PUT' });
+      res.end();
+      return;
+    }
+
+    const projectCreateMatch = pathname.match(/^\/api\/sites\/([^/]+)\/projects$/);
+    if (projectCreateMatch && req.method === 'POST') {
+      const siteId = decodeURIComponent(projectCreateMatch[1]);
+      const library = await getLibrary();
+      const site = findSite(library, siteId);
+      if (!site) throw new HttpError(404, '站点不存在');
+      const body = await readJsonBody(req);
+      const stamp = nowIso();
+      const project = {
+        id: newId('proj_'),
+        name: cleanName(body.name, '未命名项目'),
+        description: asText(body.description, 400).trim(),
+        status: asText(body.status, 20).trim() || '制作中',
+        color: cleanColor(
+          body.color,
+          NODE_COLORS[(site.projects.length + 1) % NODE_COLORS.length],
+        ),
+        createdAt: stamp,
+        updatedAt: stamp,
+        scripts: [],
+      };
+      site.projects.unshift(project);
+      site.updatedAt = stamp;
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, project });
+      return;
+    }
+
+    const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+    if (projectMatch) {
+      const projectId = decodeURIComponent(projectMatch[1]);
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      if (req.method === 'GET') {
+        sendJson(res, 200, ref.project);
+        return;
+      }
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req);
+        const { project, site } = ref;
+        if (body.name !== undefined) project.name = cleanName(body.name, project.name);
+        if (body.description !== undefined) {
+          project.description = asText(body.description, 400).trim();
+        }
+        if (body.status !== undefined) {
+          project.status = asText(body.status, 20).trim() || project.status;
+        }
+        if (body.color !== undefined) project.color = cleanColor(body.color, project.color);
+        const stamp = nowIso();
+        project.updatedAt = stamp;
+        site.updatedAt = stamp;
+        await saveLibrary(library);
+        sendJson(res, 200, { ok: true, project });
+        return;
+      }
+      res.writeHead(405, { Allow: 'GET, PUT' });
+      res.end();
+      return;
+    }
+
+    const scriptCreateMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scripts$/);
+    if (scriptCreateMatch && req.method === 'POST') {
+      const projectId = decodeURIComponent(scriptCreateMatch[1]);
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      const body = await readJsonBody(req);
+      const script = buildBlankScript(body);
+      const scriptId = newId('scr_');
+      script.meta.updatedAt = nowIso();
+      await atomicWrite(scriptFile(scriptId), script);
+      const entry = scriptEntry(scriptId, script);
+      ref.project.scripts.unshift(entry);
+      ref.project.updatedAt = script.meta.updatedAt;
+      ref.site.updatedAt = script.meta.updatedAt;
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, script, entry });
+      return;
+    }
+
+    const scriptExportMatch = pathname.match(/^\/api\/scripts\/([^/]+)\/export\.md$/);
+    if (scriptExportMatch && req.method === 'GET') {
+      const scriptId = decodeURIComponent(scriptExportMatch[1]);
+      const library = await getLibrary();
+      if (!findScript(library, scriptId)) throw new HttpError(404, '剧本不存在');
+      const data = await readScriptFile(scriptId);
+      const filename = `${data.meta?.title || 'script'}.md`;
+      res.writeHead(200, {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Content-Disposition': `attachment; filename="script.md"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        'Cache-Control': 'no-store',
+      });
+      res.end(serializeScript(data));
+      return;
+    }
+
+    const scriptMatch = pathname.match(/^\/api\/scripts\/([^/]+)$/);
+    if (scriptMatch) {
+      const scriptId = decodeURIComponent(scriptMatch[1]);
+      const library = await getLibrary();
+      const ref = findScript(library, scriptId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (req.method === 'GET') {
+        const script = await readScriptFile(scriptId);
+        sendJson(res, 200, script);
+        return;
+      }
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req);
+        const script = normalizeScript(body);
+        script.meta.updatedAt = nowIso();
+        await backupScript(scriptId);
+        await atomicWrite(scriptFile(scriptId), script);
+        const entry = scriptEntry(scriptId, script, ref.entry);
+        ref.project.scripts = ref.project.scripts.map((item) =>
+          item.id === scriptId ? entry : item,
+        );
+        ref.project.updatedAt = script.meta.updatedAt;
+        ref.site.updatedAt = script.meta.updatedAt;
+        await saveLibrary(library);
+        sendJson(res, 200, { ok: true, updatedAt: script.meta.updatedAt, script, entry });
         return;
       }
       res.writeHead(405, { Allow: 'GET, PUT' });
@@ -535,41 +818,6 @@ const server = http.createServer(async (req, res) => {
         'Cache-Control': 'no-store',
       });
       res.end(text);
-      return;
-    }
-
-    if (pathname === '/api/characters' && req.method === 'GET') {
-      const data = JSON.parse(await readScriptText());
-      sendJson(res, 200, data.characters || []);
-      return;
-    }
-
-    if (pathname === '/api/scenes' && req.method === 'GET') {
-      const data = JSON.parse(await readScriptText());
-      sendJson(res, 200, data.scenes || []);
-      return;
-    }
-
-    const sceneMatch = pathname.match(/^\/api\/scenes\/([^/]+)$/);
-    if (sceneMatch && req.method === 'GET') {
-      const data = JSON.parse(await readScriptText());
-      const scene = (data.scenes || []).find(
-        (item) => item.id === decodeURIComponent(sceneMatch[1]),
-      );
-      if (!scene) throw new HttpError(404, '场景不存在');
-      sendJson(res, 200, scene);
-      return;
-    }
-
-    if (pathname === '/api/export.md') {
-      const data = JSON.parse(await readScriptText());
-      const filename = `${data.meta?.title || 'script'}.md`;
-      res.writeHead(200, {
-        'Content-Type': 'text/markdown; charset=utf-8',
-        'Content-Disposition': `attachment; filename="script.md"; filename*=UTF-8''${encodeURIComponent(filename)}`,
-        'Cache-Control': 'no-store',
-      });
-      res.end(serializeScript(data));
       return;
     }
 
@@ -590,10 +838,21 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
+  const projectCount = bootstrapLibrary.sites.reduce(
+    (total, site) => total + site.projects.length,
+    0,
+  );
+  const scriptCount = bootstrapLibrary.sites.reduce(
+    (total, site) =>
+      total + site.projects.reduce((count, project) => count + project.scripts.length, 0),
+    0,
+  );
   console.log(`[scenario] http://${HOST}:${PORT}`);
   console.log(`[scenario] 访问密钥：${ACCESS_KEY}`);
   console.log('[scenario] 更换密钥：编辑 data/.access-key 后重启，或设置 SCENARIO_KEY');
-  console.log(`[scenario] 数据文件 data/script.json · 静态目录 dist/`);
+  console.log(
+    `[scenario] 数据 data/library.json · ${bootstrapLibrary.sites.length} 站点 / ${projectCount} 项目 / ${scriptCount} 剧本`,
+  );
 });
 
 process.on('SIGINT', () => {

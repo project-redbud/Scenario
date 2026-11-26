@@ -84,7 +84,7 @@ export function LoginScreen({
         </div>
 
         <div className="flex items-center justify-between font-mono text-[9px] tracking-[0.16em] text-ink-4">
-          <span>剧本工作台 v0.2</span>
+          <span>剧本工作台 v0.3</span>
           <span>SINGLE ACCESS KEY</span>
         </div>
       </aside>

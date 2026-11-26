@@ -1,4 +1,10 @@
-import type { Script } from '../types';
+import type {
+  Library,
+  ProjectNode,
+  Script,
+  ScriptSummary,
+  SiteNode,
+} from '../types';
 
 export class ApiError extends Error {
   status: number;
@@ -58,10 +64,100 @@ export async function logout(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST' });
 }
 
+/* ---------------- 站点 / 项目 ---------------- */
+
+export interface SiteInput {
+  name: string;
+  description: string;
+  color?: string;
+}
+
+export interface ProjectInput {
+  name: string;
+  description: string;
+  status: string;
+  color?: string;
+}
+
+export async function fetchTree(): Promise<Library> {
+  const response = await fetch('/api/tree', {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  return parseJson<Library>(response);
+}
+
+export async function createSite(input: SiteInput): Promise<SiteNode> {
+  const response = await fetch('/api/sites', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJson<{ site: SiteNode }>(response);
+  return data.site;
+}
+
+export async function updateSite(
+  siteId: string,
+  input: Partial<SiteInput>,
+): Promise<SiteNode> {
+  const response = await fetch(`/api/sites/${encodeURIComponent(siteId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJson<{ site: SiteNode }>(response);
+  return data.site;
+}
+
+export async function createProject(
+  siteId: string,
+  input: ProjectInput,
+): Promise<ProjectNode> {
+  const response = await fetch(`/api/sites/${encodeURIComponent(siteId)}/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJson<{ project: ProjectNode }>(response);
+  return data.project;
+}
+
+export async function updateProject(
+  projectId: string,
+  input: Partial<ProjectInput>,
+): Promise<ProjectNode> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJson<{ project: ProjectNode }>(response);
+  return data.project;
+}
+
 /* ---------------- 剧本 ---------------- */
 
-export async function fetchScript(): Promise<Script> {
-  const response = await fetch('/api/script', {
+export interface NewScriptPayload {
+  meta: { title: string; subtitle: string; logline: string; author: string };
+  scene: { title: string; location: string; time: string };
+  template: 'blank' | 'board';
+}
+
+export async function createScript(
+  projectId: string,
+  payload: NewScriptPayload,
+): Promise<{ script: Script; entry: ScriptSummary }> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/scripts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{ script: Script; entry: ScriptSummary }>(response);
+}
+
+export async function fetchScript(scriptId: string): Promise<Script> {
+  const response = await fetch(`/api/scripts/${encodeURIComponent(scriptId)}`, {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
   });
@@ -69,30 +165,21 @@ export async function fetchScript(): Promise<Script> {
 }
 
 export async function saveScript(
+  scriptId: string,
   script: Script,
-): Promise<{ ok: boolean; updatedAt: string; script?: Script }> {
-  const response = await fetch('/api/script', {
+): Promise<{ ok: boolean; updatedAt: string; script?: Script; entry?: ScriptSummary }> {
+  const response = await fetch(`/api/scripts/${encodeURIComponent(scriptId)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(script),
   });
-  return parseJson<{ ok: boolean; updatedAt: string; script?: Script }>(response);
+  return parseJson<{ ok: boolean; updatedAt: string; script?: Script; entry?: ScriptSummary }>(
+    response,
+  );
 }
 
-export interface CreateScriptPayload {
-  meta: { title: string; subtitle: string; logline: string; author: string };
-  scene: { title: string; location: string; time: string };
-  template: 'blank' | 'board';
-}
-
-export async function createScript(payload: CreateScriptPayload): Promise<Script> {
-  const response = await fetch('/api/script/new', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await parseJson<{ ok: boolean; script: Script }>(response);
-  return data.script;
+export function exportMarkdownUrl(scriptId: string): string {
+  return `/api/scripts/${encodeURIComponent(scriptId)}/export.md`;
 }
 
 export async function fetchSample(): Promise<string> {

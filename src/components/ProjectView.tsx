@@ -1,0 +1,150 @@
+import { ArrowUpRight, FilePlus2, Settings2 } from 'lucide-react';
+import { href } from '../lib/hooks';
+import type { ProjectNode, SiteNode } from '../types';
+import { formatDate, pad2, tint } from '../lib/utils';
+import { Button, EmptyHint, StatGrid, StatusBadge } from './ui';
+
+export function ProjectView({
+  project,
+  site,
+  onCreateScript,
+  onEdit,
+}: {
+  project: ProjectNode;
+  site: SiteNode;
+  onCreateScript: () => void;
+  onEdit: () => void;
+}) {
+  const sceneTotal = project.scripts.reduce(
+    (sum, script) => sum + (script.stats?.scenes || 0),
+    0,
+  );
+  const beatTotal = project.scripts.reduce(
+    (sum, script) => sum + (script.stats?.beats || 0),
+    0,
+  );
+  const wordTotal = project.scripts.reduce(
+    (sum, script) => sum + (script.stats?.words || 0),
+    0,
+  );
+
+  return (
+    <div className="anim-in mx-auto w-full max-w-[1060px]">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[9.5px] tracking-[0.28em] text-accent">
+            <a
+              href={href.site(site.id)}
+              className="transition-colors hover:text-ink"
+              title={site.name}
+            >
+              {site.name}
+            </a>
+            <span className="text-ink-4">/</span>
+            PROJECT
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <h1 className="min-w-0 truncate text-[30px] font-semibold tracking-[-0.025em] text-ink sm:text-[34px]">
+              {project.name}
+            </h1>
+            <StatusBadge status={project.status} />
+          </div>
+          <p className="mt-2 max-w-[620px] text-[12px] leading-[1.9] text-ink-3">
+            {project.description || '还没有描述，可在项目设置里补上。'}
+          </p>
+          <div className="mt-2 font-mono text-[9px] text-ink-4">
+            更新于 {formatDate(project.updatedAt)}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" onClick={onEdit}>
+            <Settings2 size={13} />
+            项目设置
+          </Button>
+          <Button variant="primary" onClick={onCreateScript}>
+            <FilePlus2 size={13} />
+            新增剧本
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-7">
+        <StatGrid
+          items={[
+            { label: '剧本', value: project.scripts.length, unit: 'SCRIPTS' },
+            { label: '场次', value: sceneTotal, unit: 'SCENES' },
+            { label: '分镜', value: beatTotal, unit: 'SHOTS' },
+            { label: '字数', value: wordTotal, unit: 'CHARS' },
+          ]}
+        />
+      </div>
+
+      <div className="mt-10 flex items-end justify-between gap-4">
+        <div>
+          <div className="rule-label">剧本</div>
+          <h2 className="mt-2.5 text-[19px] font-semibold tracking-tight text-ink">
+            {project.scripts.length ? `${project.scripts.length} 部剧本` : '还没有剧本'}
+          </h2>
+        </div>
+      </div>
+
+      {project.scripts.length === 0 ? (
+        <div className="mt-5">
+          <EmptyHint
+            action={
+              <Button variant="soft" onClick={onCreateScript}>
+                <FilePlus2 size={13} />
+                创建第一部剧本
+              </Button>
+            }
+          >
+            剧本是实际写作的地方：场景、分镜、动作、台词与角色都挂在它下面。
+          </EmptyHint>
+        </div>
+      ) : (
+        <div className="mt-5 space-y-2.5">
+          {project.scripts.map((script, index) => (
+            <a
+              key={script.id}
+              href={href.script(script.id)}
+              className="group flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-4 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)] sm:px-5"
+            >
+              <div className="w-[40px] shrink-0 font-mono text-[24px] leading-none text-ink-4 transition-colors group-hover:text-accent">
+                {pad2(index + 1)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <h3 className="truncate text-[14.5px] font-medium text-ink">{script.title}</h3>
+                  {script.subtitle ? (
+                    <span className="truncate font-mono text-[9.5px] text-ink-4">
+                      {script.subtitle}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-ink-3">
+                  <span className="font-mono">{pad2(script.stats?.scenes || 0)} SCENES</span>
+                  <span className="text-line-strong">/</span>
+                  <span>{script.stats?.beats || 0} 分镜</span>
+                  <span className="text-line-strong">/</span>
+                  <span>{script.stats?.lines || 0} 行</span>
+                  <span className="text-line-strong">/</span>
+                  <span>{script.stats?.words || 0} 字</span>
+                </div>
+              </div>
+              <div className="hidden shrink-0 text-right sm:block">
+                <div className="font-mono text-[8.5px] text-ink-4">更新于</div>
+                <div className="mt-1 font-mono text-[9px] text-ink-3">
+                  {formatDate(script.updatedAt)}
+                </div>
+              </div>
+              <ArrowUpRight
+                size={15}
+                className="shrink-0 text-ink-4 transition-all group-hover:-translate-y-0.5 group-hover:text-accent"
+              />
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
