@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Clapperboard, X } from 'lucide-react';
+import { AlertTriangle, Check, Clapperboard, Clock, Redo2, Undo2, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/auth';
 import { StoreProvider, useStore } from './lib/store';
 import { WorkspaceProvider, useWorkspace } from './lib/workspace';
@@ -114,16 +114,40 @@ function NotFound({ label }: { label: string }) {
 }
 
 function EditBar({ onSave }: { onSave: () => Promise<void> }) {
-  const { dirty, saving, discard } = useStore();
+  const { dirty, saving, discard, canUndo, canRedo, undo, redo, draftSavedAt } = useStore();
   if (!dirty) return null;
 
   return (
     <div className="no-print fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
-      <div className="flex items-center gap-1.5 rounded-full border border-line bg-surface/95 py-1.5 pl-4 pr-1.5 shadow-[0_18px_44px_-18px_rgba(15,14,10,0.45)] backdrop-blur">
+      <div className="flex items-center gap-1.5 rounded-full border border-line bg-surface/95 py-1.5 pl-3 pr-1.5 shadow-[0_18px_44px_-18px_rgba(15,14,10,0.45)] backdrop-blur sm:pl-4">
         <span className="flex items-center gap-1.5 text-[11.5px] text-ink-2">
           <span className="h-1.5 w-1.5 rounded-full bg-[#d97706]" />
           未保存的修改
         </span>
+        <span className="hidden text-[10.5px] text-ink-4 sm:inline">
+          {draftSavedAt
+            ? `草稿 ${new Date(draftSavedAt).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}`
+            : '草稿自动保存中…'}
+        </span>
+        <span className="mx-1 h-4 w-px bg-line" />
+        <IconButton
+          className="!h-7 !w-7"
+          onClick={undo}
+          disabled={!canUndo}
+          title="撤销（Ctrl/⌘ + Z）"
+          aria-label="撤销"
+        >
+          <Undo2 size={13} />
+        </IconButton>
+        <IconButton
+          className="!h-7 !w-7"
+          onClick={redo}
+          disabled={!canRedo}
+          title="重做（Ctrl/⌘ + Shift + Z）"
+          aria-label="重做"
+        >
+          <Redo2 size={13} />
+        </IconButton>
         <span className="mx-1 h-4 w-px bg-line" />
         <Button size="sm" variant="ghost" onClick={discard}>
           放弃
@@ -132,6 +156,43 @@ function EditBar({ onSave }: { onSave: () => Promise<void> }) {
           <Check size={12} />
           {saving ? '保存中' : '保存'}
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/** 刷新 / 崩溃后残留的草稿提示：用户自己决定恢复还是丢弃 */
+function DraftBanner() {
+  const { draft, script, restoreDraft, dismissDraft } = useStore();
+  if (!draft) return null;
+
+  const when = new Date(draft.savedAt).toLocaleString('zh-CN', { hour12: false });
+  const stats = scriptStats(draft.script);
+  const stale = Boolean(script && draft.baseUpdatedAt !== script.meta.updatedAt);
+
+  return (
+    <div className="anim-pop mx-auto mb-6 max-w-[860px] rounded-xl border border-[#d97706]/35 bg-[#d97706]/[0.06] p-3.5">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2.5">
+        <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#d97706]/12 text-[#b45309] dark:text-[#f0b357]">
+          <Clock size={15} />
+        </span>
+        <div className="min-w-[220px] flex-1">
+          <div className="text-[12.5px] font-medium text-ink">发现一份未保存的草稿</div>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-ink-3">
+            自动保存于 {when} · {stats.scenes} 场 / {stats.lines} 行 / {stats.words} 字
+            {stale
+              ? '。磁盘上的版本已经变了，恢复后保存会先提示冲突。'
+              : '。恢复后可继续编辑，也可以直接丢弃。'}
+          </p>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={dismissDraft}>
+            丢弃
+          </Button>
+          <Button size="sm" variant="outline" onClick={restoreDraft}>
+            恢复草稿
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -176,6 +237,8 @@ function Shell({
     dirty,
     save,
     reload,
+    undo,
+    redo,
   } = useStore();
   const { findSite, findProject, findScript, archiveNode } = useWorkspace();
   const toast = useToast();
@@ -224,48 +287,34 @@ function Shell({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (mod && event.key.toLowerCase() === 'k' && scriptId) {
+      const key = event.key.toLowerCase();
+      if (mod && key === 'k' && scriptId) {
         event.preventDefault();
         setSearchOpen(true);
       }
-      if (mod && event.key.toLowerCase() === 's' && scriptId) {
+      if (mod && key === 's' && scriptId) {
         event.preventDefault();
         void handleSave();
+      }
+      // 撤销 / 重做：对话框里的输入框留给浏览器原生行为
+      const inDialog = Boolean(
+        (event.target as HTMLElement | null)?.closest?.('[role="dialog"]'),
+      );
+      if (mod && scriptId && !inDialog && (key === 'z' || key === 'y')) {
+        event.preventDefault();
+        if (key === 'y' || event.shiftKey) redo();
+        else undo();
       }
       if (event.key === 'Escape') setMenuOpen(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scriptId, save]);
-
-  useEffect(() => {
-    if (!dirty || !scriptId) return;
-    const onClick = (event: MouseEvent) => {
-      const anchor = (event.target as HTMLElement | null)?.closest?.(
-        'a[href^="#/"]',
-      ) as HTMLAnchorElement | null;
-      if (!anchor) return;
-      const target = anchor.getAttribute('href') || '';
-      if (target.startsWith('#/script/')) {
-        const targetId = target.slice('#/script/'.length).split('/')[0];
-        if (decodeURIComponent(targetId) === scriptId) return;
-      }
-      if (!window.confirm('有未保存的修改，离开当前剧本会丢失。继续？')) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
-  }, [dirty, scriptId]);
+  }, [scriptId, save, undo, redo]);
 
   const startEditing = () => setEditing(true);
 
-  const openCreateScript = () => {
-    if (dirty && !window.confirm('有未保存的修改，新建并切换剧本会丢失它们。继续？')) return;
-    setCreateOpen(true);
-  };
+  const openCreateScript = () => setCreateOpen(true);
 
   const canArchive = () => {
     if (dirty) {
@@ -419,6 +468,8 @@ function Shell({
         <Sidebar route={route} />
 
         <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 sm:py-10 xl:px-10">
+          <DraftBanner />
+
           {route.name === 'sites' ? (
             <SitesView onCreate={() => setSiteDialog({ open: true, site: null })} />
           ) : null}

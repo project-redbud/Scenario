@@ -17,11 +17,13 @@ import {
   Moon,
   MoreHorizontal,
   PenLine,
+  Redo2,
   RotateCcw,
   Search,
   Settings2,
   Sun,
   Type,
+  Undo2,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import type { ReadingScale, Theme } from '../lib/hooks';
@@ -90,6 +92,10 @@ export function TopBar({
     toggleSpoilerGuard,
     conflict,
     clearConflict,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
   } = useStore();
   const { logout } = useAuth();
   const toast = useToast();
@@ -356,6 +362,26 @@ export function TopBar({
                   <>
                     <div className="my-1 h-px bg-line" />
                     <MenuItem
+                      icon={<Undo2 size={13} />}
+                      disabled={!canUndo}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        undo();
+                      }}
+                    >
+                      撤销
+                    </MenuItem>
+                    <MenuItem
+                      icon={<Redo2 size={13} />}
+                      disabled={!canRedo}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        redo();
+                      }}
+                    >
+                      重做
+                    </MenuItem>
+                    <MenuItem
                       icon={spoilerGuard ? <EyeOff size={13} /> : <Eye size={13} />}
                       onClick={() => {
                         toggleSpoilerGuard();
@@ -451,18 +477,21 @@ function MenuItem({
   onClick,
   children,
   danger,
+  disabled,
 }: {
   icon: ReactNode;
   onClick: () => void;
   children: ReactNode;
   danger?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={cn(
-        'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors',
+        'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:pointer-events-none disabled:opacity-40',
         danger ? 'text-danger hover:bg-danger/10' : 'text-ink-2 hover:bg-ink/5 hover:text-ink',
       )}
     >

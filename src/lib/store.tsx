@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -19,6 +20,64 @@ import { newBeat, newScene, uid } from './utils';
 
 type SaveResult = { ok: boolean; error?: string; conflict?: boolean };
 export type ImportMode = 'replace' | 'append';
+
+/** 撤销栈上限。快照共享未改动部分，单条成本很低 */
+const HISTORY_LIMIT = 80;
+/** 同一定位在此时长内的连续输入合并成一步撤销 */
+const MERGE_MS = 700;
+/** 停止输入多久后把草稿写入 localStorage */
+const DRAFT_DELAY = 900;
+const DRAFT_PREFIX = 'scenario:draft:';
+
+export interface DraftSnapshot {
+  scriptId: string;
+  savedAt: string;
+  /** 草稿基于哪个磁盘版本，用于提示是否需要处理冲突 */
+  baseUpdatedAt: string;
+  script: Script;
+}
+
+function sameScript(a: Script | null, b: Script | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+function readDraft(scriptId: string): DraftSnapshot | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_PREFIX + scriptId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DraftSnapshot;
+    if (!parsed || typeof parsed !== 'object' || !parsed.script || !parsed.script.scenes) {
+      return null;
+    }
+    return { ...parsed, scriptId };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(snapshot: DraftSnapshot): boolean {
+  try {
+    localStorage.setItem(DRAFT_PREFIX + snapshot.scriptId, JSON.stringify(snapshot));
+    return true;
+  } catch {
+    // 隐私模式 / 配额用尽：草稿不可用，但仍不能影响正常编辑
+    return false;
+  }
+}
+
+function dropDraft(scriptId: string): void {
+  try {
+    localStorage.removeItem(DRAFT_PREFIX + scriptId);
+  } catch {
+    /* ignore */
+  }
+}
 
 interface Actions {
   patchMeta: (patch: Partial<Script['meta']>) => void;
@@ -54,6 +113,17 @@ interface StoreValue {
   /** 保存时检测到磁盘版本更新 */
   conflict: boolean;
   clearConflict: () => void;
+  /** 本次会话内的撤销 / 重做 */
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  /** 刷新 / 崩溃后残留的本地草稿 */
+  draft: DraftSnapshot | null;
+  /** 草稿写入成功的时间 */
+  draftSavedAt: string | null;
+  restoreDraft: () => void;
+  dismissDraft: () => void;
   actions: Actions;
   save: (options?: { force?: boolean }) => Promise<SaveResult>;
   discard: () => void;
@@ -138,6 +208,41 @@ export function StoreProvider({
   );
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
+  const [draft, setDraft] = useState<DraftSnapshot | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  /** 用来让 canUndo / canRedo 在每次入栈后重新计算 */
+  const [historyTick, setHistoryTick] = useState(0);
+
+  const scriptRef = useRef<Script | null>(null);
+  const baselineRef = useRef<Script | null>(null);
+  const historyRef = useRef<{ past: Script[]; future: Script[]; key: string; at: number }>({
+    past: [],
+    future: [],
+    key: '',
+    at: 0,
+  });
+  const latestRef = useRef({
+    scriptId,
+    script,
+    baseline,
+    dirty,
+  });
+  latestRef.current = { scriptId, script, baseline, dirty };
+
+  const syncScript = useCallback((next: Script | null) => {
+    scriptRef.current = next;
+    setScript(next);
+  }, []);
+
+  const syncBaseline = useCallback((next: Script | null) => {
+    baselineRef.current = next;
+    setBaseline(next);
+  }, []);
+
+  const resetHistory = useCallback(() => {
+    historyRef.current = { past: [], future: [], key: '', at: 0 };
+    setHistoryTick((tick) => tick + 1);
+  }, []);
   const [spoilerGuard, setSpoilerGuard] = useState<boolean>(() => {
     try {
       return localStorage.getItem('scenario:spoiler-guard') === '1';
@@ -158,11 +263,14 @@ export function StoreProvider({
 
   const load = useCallback(async () => {
     if (!scriptId) {
-      setScript(null);
-      setBaseline(null);
+      syncScript(null);
+      syncBaseline(null);
       setDirty(false);
       setError('');
       setConflict(false);
+      setDraft(null);
+      setDraftSavedAt(null);
+      resetHistory();
       setPhase('ready');
       return;
     }
@@ -171,15 +279,26 @@ export function StoreProvider({
     setConflict(false);
     try {
       const data = await fetchScript(scriptId);
-      setScript(data);
-      setBaseline(data);
+      syncScript(data);
+      syncBaseline(data);
       setDirty(false);
+      resetHistory();
+      setDraftSavedAt(null);
       setPhase('ready');
+
+      // 有本地草稿就先别丢：内容与磁盘一致时直接清掉，否则交给界面提示
+      const snapshot = readDraft(scriptId);
+      if (snapshot && !sameScript(snapshot.script, data)) {
+        setDraft(snapshot);
+      } else {
+        if (snapshot) dropDraft(scriptId);
+        setDraft(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '无法读取剧本');
       setPhase('error');
     }
-  }, [scriptId]);
+  }, [scriptId, syncScript, syncBaseline, resetHistory]);
 
   useEffect(() => {
     void load();
@@ -195,66 +314,175 @@ export function StoreProvider({
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
 
-  const mutate = useCallback((producer: (prev: Script) => Script) => {
-    setScript((prev) => {
-      if (!prev) return prev;
-      return producer(prev);
-    });
+  // 停止输入一会儿后把草稿落到 localStorage（刷新 / 崩溃后还能捞回来）
+  useEffect(() => {
+    if (!scriptId || !script || !dirty) return;
+    const timer = window.setTimeout(() => {
+      const snapshot: DraftSnapshot = {
+        scriptId,
+        savedAt: new Date().toISOString(),
+        baseUpdatedAt: baselineRef.current?.meta.updatedAt || script.meta.updatedAt,
+        script,
+      };
+      if (writeDraft(snapshot)) setDraftSavedAt(snapshot.savedAt);
+    }, DRAFT_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [script, scriptId, dirty]);
+
+  // 关标签 / 切剧本时同步补一次，别让最后 900ms 的输入丢掉
+  useEffect(() => {
+    const flush = () => {
+      const latest = latestRef.current;
+      if (!latest.scriptId || !latest.script || !latest.dirty) return;
+      writeDraft({
+        scriptId: latest.scriptId,
+        savedAt: new Date().toISOString(),
+        baseUpdatedAt: latest.baseline?.meta.updatedAt || latest.script.meta.updatedAt,
+        script: latest.script,
+      });
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
+
+  // 撤销回存档状态后（或本来就没有改动），残留草稿应清掉；待恢复的草稿除外
+  useEffect(() => {
+    // 必须等 load 完成：它在同一个批次里把待恢复草稿放进 state
+    if (phase !== 'ready' || !scriptId || dirty || draft) return;
+    dropDraft(scriptId);
+    setDraftSavedAt(null);
+  }, [phase, scriptId, dirty, draft]);
+
+  /**
+   * 所有编辑都从这里过：先取当前快照入历史栈，再写新值。
+   * mergeKey 相同的连续编辑在 MERGE_MS 内合并成一步撤销（打字不会一字一步）。
+   */
+  const mutate = useCallback((producer: (prev: Script) => Script, mergeKey?: string) => {
+    const prev = scriptRef.current;
+    if (!prev) return;
+    const next = producer(prev);
+    if (!next || next === prev) return;
+
+    const history = historyRef.current;
+    const now = Date.now();
+    const continuing =
+      Boolean(mergeKey) && history.key === mergeKey && now - history.at < MERGE_MS;
+    if (!continuing) {
+      history.past.push(prev);
+      if (history.past.length > HISTORY_LIMIT) history.past.shift();
+    }
+    history.future.length = 0;
+    history.key = mergeKey || '';
+    history.at = now;
+
+    scriptRef.current = next;
+    setScript(next);
     setDirty(true);
+    setDraft(null);
+    setHistoryTick((tick) => tick + 1);
+  }, []);
+
+  // historyTick 只用于在入栈 / 出栈后触发重新渲染，长度仍以 ref 为准
+  const canUndo = historyTick >= 0 && historyRef.current.past.length > 0;
+  const canRedo = historyTick >= 0 && historyRef.current.future.length > 0;
+
+  const undo = useCallback(() => {
+    const history = historyRef.current;
+    const current = scriptRef.current;
+    const previous = history.past.pop();
+    if (!current || !previous) return;
+    history.future.push(current);
+    history.key = '';
+    history.at = 0;
+    scriptRef.current = previous;
+    setScript(previous);
+    setDirty(!sameScript(previous, baselineRef.current));
+    setHistoryTick((tick) => tick + 1);
+  }, []);
+
+  const redo = useCallback(() => {
+    const history = historyRef.current;
+    const current = scriptRef.current;
+    const next = history.future.pop();
+    if (!current || !next) return;
+    history.past.push(current);
+    if (history.past.length > HISTORY_LIMIT) history.past.shift();
+    history.key = '';
+    history.at = 0;
+    scriptRef.current = next;
+    setScript(next);
+    setDirty(!sameScript(next, baselineRef.current));
+    setHistoryTick((tick) => tick + 1);
   }, []);
 
   const patchMeta = useCallback<Actions['patchMeta']>(
-    (patch) => mutate((prev) => ({ ...prev, meta: { ...prev.meta, ...patch } })),
+    (patch) => mutate((prev) => ({ ...prev, meta: { ...prev.meta, ...patch } }), 'meta'),
     [mutate],
   );
 
   const patchScene = useCallback<Actions['patchScene']>(
     (sceneId, patch) =>
-      mutate((prev) => ({
-        ...prev,
-        scenes: prev.scenes.map((scene) => (scene.id === sceneId ? { ...scene, ...patch } : scene)),
-      })),
+      mutate(
+        (prev) => ({
+          ...prev,
+          scenes: prev.scenes.map((scene) =>
+            scene.id === sceneId ? { ...scene, ...patch } : scene,
+          ),
+        }),
+        `scene:${sceneId}`,
+      ),
     [mutate],
   );
 
   const patchBeat = useCallback<Actions['patchBeat']>(
     (sceneId, beatId, patch) =>
-      mutate((prev) => ({
-        ...prev,
-        scenes: prev.scenes.map((scene) =>
-          scene.id === sceneId
-            ? {
-                ...scene,
-                beats: scene.beats.map((beat) => (beat.id === beatId ? { ...beat, ...patch } : beat)),
-              }
-            : scene,
-        ),
-      })),
+      mutate(
+        (prev) => ({
+          ...prev,
+          scenes: prev.scenes.map((scene) =>
+            scene.id === sceneId
+              ? {
+                  ...scene,
+                  beats: scene.beats.map((beat) =>
+                    beat.id === beatId ? { ...beat, ...patch } : beat,
+                  ),
+                }
+              : scene,
+          ),
+        }),
+        `beat:${sceneId}:${beatId}`,
+      ),
     [mutate],
   );
 
   const patchLine = useCallback<Actions['patchLine']>(
     (sceneId, beatId, lineId, patch) =>
-      mutate((prev) => ({
-        ...prev,
-        scenes: prev.scenes.map((scene) =>
-          scene.id === sceneId
-            ? {
-                ...scene,
-                beats: scene.beats.map((beat) =>
-                  beat.id === beatId
-                    ? {
-                        ...beat,
-                        lines: beat.lines.map((line) =>
-                          line.id === lineId ? { ...line, ...patch } : line,
-                        ),
-                      }
-                    : beat,
-                ),
-              }
-            : scene,
-        ),
-      })),
+      mutate(
+        (prev) => ({
+          ...prev,
+          scenes: prev.scenes.map((scene) =>
+            scene.id === sceneId
+              ? {
+                  ...scene,
+                  beats: scene.beats.map((beat) =>
+                    beat.id === beatId
+                      ? {
+                          ...beat,
+                          lines: beat.lines.map((line) =>
+                            line.id === lineId ? { ...line, ...patch } : line,
+                          ),
+                        }
+                      : beat,
+                  ),
+                }
+              : scene,
+          ),
+        }),
+        `line:${lineId}`,
+      ),
     [mutate],
   );
 
@@ -294,7 +522,7 @@ export function StoreProvider({
           })),
         }));
         return { ...prev, characters, scenes };
-      }),
+      }, `char:${id}`),
     [mutate],
   );
 
@@ -549,10 +777,15 @@ export function StoreProvider({
         ...prepared,
         meta: { ...prepared.meta, updatedAt: result.updatedAt },
       };
-      setScript(saved);
-      setBaseline(saved);
+      syncScript(saved);
+      syncBaseline(saved);
       setDirty(false);
       setConflict(false);
+      // 存档后历史基线变了，旧快照再撤回去会让 updatedAt 过期
+      resetHistory();
+      setDraft(null);
+      setDraftSavedAt(null);
+      if (scriptId) dropDraft(scriptId);
       await refreshTree();
       return { ok: true };
     } catch (err) {
@@ -571,13 +804,43 @@ export function StoreProvider({
   }, [script, scriptId, refreshTree]);
 
   const discard = useCallback(() => {
-    if (!baseline) return;
-    setScript(baseline);
+    const base = baselineRef.current;
+    if (!base) return;
+    syncScript(base);
     setDirty(false);
     setConflict(false);
-  }, [baseline]);
+    resetHistory();
+    setDraft(null);
+    setDraftSavedAt(null);
+    if (scriptId) dropDraft(scriptId);
+  }, [scriptId, syncScript, resetHistory]);
 
   const clearConflict = useCallback(() => setConflict(false), []);
+
+  /** 把本地草稿灌回编辑器；基线仍是磁盘版本，保存时会走冲突流程 */
+  const restoreDraft = useCallback(() => {
+    if (!draft) return;
+    syncScript(draft.script);
+    setDirty(true);
+    resetHistory();
+    setDraft(null);
+    setDraftSavedAt(draft.savedAt);
+    writeDraft(draft);
+  }, [draft, syncScript, resetHistory]);
+
+  const dismissDraft = useCallback(() => {
+    if (scriptId) dropDraft(scriptId);
+    setDraft(null);
+    setDraftSavedAt(null);
+  }, [scriptId]);
+
+  /** 主动从磁盘重载：草稿一并作废 */
+  const reload = useCallback(async () => {
+    if (scriptId) dropDraft(scriptId);
+    setDraft(null);
+    setDraftSavedAt(null);
+    await load();
+  }, [load, scriptId]);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -634,10 +897,18 @@ export function StoreProvider({
       toggleSpoilerGuard,
       conflict,
       clearConflict,
+      canUndo,
+      canRedo,
+      undo,
+      redo,
+      draft,
+      draftSavedAt,
+      restoreDraft,
+      dismissDraft,
       actions,
       save,
       discard,
-      reload: load,
+      reload,
     }),
     [
       scriptId,
@@ -650,10 +921,18 @@ export function StoreProvider({
       toggleSpoilerGuard,
       conflict,
       clearConflict,
+      canUndo,
+      canRedo,
+      undo,
+      redo,
+      draft,
+      draftSavedAt,
+      restoreDraft,
+      dismissDraft,
       actions,
       save,
       discard,
-      load,
+      reload,
     ],
   );
 
