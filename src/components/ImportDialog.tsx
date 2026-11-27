@@ -7,7 +7,9 @@ import { href } from '../lib/hooks';
 import { useStore, type ImportMode } from '../lib/store';
 import type { Character, Scene } from '../types';
 import { cn, pad2, primaryRole, truncate } from '../lib/utils';
-import { Button, Modal, ModalHeader, useToast } from './ui';
+import { Button, Chip, Modal, ModalHeader, useToast } from './ui';
+
+type Mode = ImportMode | 'merge';
 
 const FORMAT_EXAMPLE = `## 天象楼·顶层天台（黄昏）
 人物：凌霜（冰系主角）、夜阑（双面反派｜暗处的男人：初次交手时的代称）
@@ -36,7 +38,8 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const { script, scriptId, dirty, actions } = useStore();
   const toast = useToast();
   const [text, setText] = useState('');
-  const [mode, setMode] = useState<ImportMode>('replace');
+  const [mode, setMode] = useState<Mode>('replace');
+  const [targets, setTargets] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -46,11 +49,41 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
     [debounced],
   );
 
+  // 默认按同名场景对齐；导入文本变化时重算
+  const sceneDefaults = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    if (!parsed || !script) return map;
+    for (const scene of parsed.scenes) {
+      const title = (scene.title || '').trim();
+      const match = title
+        ? script.scenes.find((item) => (item.title || '').trim() === title)
+        : undefined;
+      map[scene.id] = match?.id ?? null;
+    }
+    return map;
+  }, [parsed, script]);
+
   useEffect(() => {
-    if (open) setMode('replace');
+    setTargets(sceneDefaults);
+  }, [sceneDefaults]);
+
+  useEffect(() => {
+    if (open) {
+      setMode('replace');
+      setTargets({});
+    }
   }, [open]);
 
   if (!script || !scriptId) return null;
+
+  const targetOf = (scene: Scene): string | null =>
+    scene.id in targets ? targets[scene.id] : (sceneDefaults[scene.id] ?? null);
+
+  const mergePlan = parsed
+    ? parsed.scenes.map((scene) => ({ sourceId: scene.id, targetSceneId: targetOf(scene) }))
+    : [];
+  const overwriteCount = mergePlan.filter((item) => item.targetSceneId).length;
+  const newCount = mergePlan.length - overwriteCount;
 
   const loadSample = async () => {
     setLoading(true);
@@ -74,6 +107,18 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
 
   const confirm = () => {
     if (!parsed || parsed.scenes.length === 0) return;
+    if (mode === 'merge') {
+      actions.mergeScript(
+        { meta: script.meta, characters: parsed.characters, scenes: parsed.scenes },
+        mergePlan,
+      );
+      onClose();
+      window.location.hash = href.script(scriptId);
+      toast(
+        `已合并：覆盖 ${overwriteCount} 场、新增 ${newCount} 场，点击保存写入磁盘`,
+      );
+      return;
+    }
     if (mode === 'replace' && dirty && !window.confirm('当前有未保存的修改，替换导入会覆盖它们。继续？')) {
       return;
     }
@@ -150,7 +195,9 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
         {/* 右：预览 */}
         <div className="min-h-0 overflow-y-auto p-4">
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[9px] tracking-[0.2em] text-ink-4">解析预览</span>
+            <span className="font-mono text-[9px] tracking-[0.2em] text-ink-4">
+              {mode === 'merge' ? '合并预览' : '解析预览'}
+            </span>
             {stats ? (
               <span className="font-mono text-[9px] text-ink-4">
                 {stats.scenes} 场景 · {stats.beats} 分镜 · {stats.lines} 行
@@ -193,6 +240,85 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 ))}
               </div>
 
+              {mode === 'merge' ? (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+                    <Chip tone={overwriteCount ? 'accent' : 'default'}>
+                      覆盖 {overwriteCount} 场
+                    </Chip>
+                    <Chip>新增 {newCount} 场</Chip>
+                    <span className="ml-auto text-[9.5px] text-ink-4">按同名场景对齐</span>
+                  </div>
+
+                  {parsed.scenes.map((scene, index) => {
+                    const target = targetOf(scene);
+                    const targetScene = target
+                      ? script.scenes.find((item) => item.id === target)
+                      : undefined;
+                    const renamed =
+                      targetScene && (targetScene.title || '') !== (scene.title || '');
+                    const lineCount = scene.beats.reduce(
+                      (count, beat) => count + beat.lines.length,
+                      0,
+                    );
+                    return (
+                      <div
+                        key={scene.id}
+                        className="rounded-xl border border-line bg-surface-2/60 px-3 py-2.5"
+                      >
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-mono text-[9px] text-accent">
+                            {pad2(index + 1)}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
+                            {scene.title || '未命名场景'}
+                          </span>
+                          <span className="shrink-0 font-mono text-[9px] text-ink-4">
+                            {scene.beats.length} 镜 · {lineCount} 行
+                          </span>
+                        </div>
+
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <select
+                            className="field min-w-0 flex-1 !py-1 !text-[11px]"
+                            value={target ?? ''}
+                            onChange={(event) =>
+                              setTargets((prev) => ({
+                                ...prev,
+                                [scene.id]: event.target.value || null,
+                              }))
+                            }
+                            aria-label={`导入场景「${scene.title}」的目标`}
+                          >
+                            <option value="">作为新场景追加</option>
+                            {script.scenes.map((item, sceneIndex) => (
+                              <option key={item.id} value={item.id}>
+                                覆盖：{pad2(sceneIndex + 1)} {item.title || '未命名场景'}
+                              </option>
+                            ))}
+                          </select>
+                          <span
+                            className={cn(
+                              'shrink-0 font-mono text-[9px]',
+                              target
+                                ? 'text-[#b45309] dark:text-[#f0b357]'
+                                : 'text-[#15803d] dark:text-[#7ddba4]',
+                            )}
+                          >
+                            {target ? '覆盖' : '新增'}
+                          </span>
+                        </div>
+
+                        {renamed ? (
+                          <p className="mt-1 text-[9.5px] text-ink-4">
+                            覆盖后标题会更新为「{scene.title}」
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
               <div className="space-y-1.5">
                 {parsed.scenes.map((scene, index) => (
                   <div
@@ -232,6 +358,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                   </div>
                 ))}
               </div>
+              )}
             </div>
           )}
         </div>
@@ -243,6 +370,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             [
               ['replace', '替换全部'],
               ['append', '追加到末尾'],
+              ['merge', '合并场景'],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -258,8 +386,12 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             </button>
           ))}
         </div>
-        <span className="text-[10px] text-ink-4">
-          {mode === 'replace' ? '当前剧本会被整体替换' : '保留现有内容，新场景追加到末尾'}
+        <span className="min-w-0 flex-1 truncate text-[10px] text-ink-4">
+          {mode === 'replace'
+            ? '当前剧本会被整体替换'
+            : mode === 'append'
+              ? '保留现有内容，新场景追加到末尾'
+              : '同名场景默认覆盖，可在右侧逐场改目标'}
         </span>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -270,7 +402,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             onClick={confirm}
             disabled={!parsed || parsed.scenes.length === 0}
           >
-            确认导入
+            {mode === 'merge' ? '确认合并' : '确认导入'}
           </Button>
         </div>
       </div>

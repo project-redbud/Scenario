@@ -16,10 +16,13 @@ import {
   saveScript as apiSave,
 } from './api';
 import { useWorkspace } from './workspace';
+import { mergeIntoScript, type MergePlanItem } from './merge';
 import { newBeat, newScene, uid } from './utils';
 
 type SaveResult = { ok: boolean; error?: string; conflict?: boolean };
 export type ImportMode = 'replace' | 'append';
+
+export type { MergePlanItem } from './merge';
 
 /** 撤销栈上限。快照共享未改动部分，单条成本很低 */
 const HISTORY_LIMIT = 80;
@@ -97,6 +100,7 @@ interface Actions {
   removeLine: (sceneId: string, beatId: string, lineId: string) => void;
   moveLine: (sceneId: string, beatId: string, lineId: string, dir: -1 | 1) => void;
   importScript: (incoming: Script, mode: ImportMode) => void;
+  mergeScript: (incoming: Script, plan: MergePlanItem[]) => void;
   ensureCharacter: (name: string, sceneId?: string) => void;
 }
 
@@ -764,6 +768,11 @@ export function StoreProvider({
     [mutate],
   );
 
+  const mergeScript = useCallback<Actions['mergeScript']>(
+    (incoming, plan) => mutate((prev) => mergeIntoScript(prev, incoming, plan)),
+    [mutate],
+  );
+
   const save = useCallback<StoreValue['save']>(async (options = {}) => {
     if (!script || !scriptId) return { ok: false, error: '剧本尚未加载' };
     const prepared = withAllSpeakers(script);
@@ -861,6 +870,7 @@ export function StoreProvider({
       removeLine,
       moveLine,
       importScript,
+      mergeScript,
       ensureCharacter,
     }),
     [
@@ -881,6 +891,7 @@ export function StoreProvider({
       removeLine,
       moveLine,
       importScript,
+      mergeScript,
       ensureCharacter,
     ],
   );
