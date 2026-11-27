@@ -1,13 +1,9 @@
 /**
  * 零依赖剧本服务
- *  - POST /api/auth/login    校验单一访问密钥，签发会话 Cookie
- *  - GET  /api/auth/session  查询登录状态
- *  - POST /api/auth/logout   退出
- *  - GET  /api/script        读取剧本
- *  - PUT  /api/script        保存剧本（自动备份，原子写入）
- *  - POST /api/script/new    新建剧本（旧稿归档）
- *  - GET  /api/sample        读取示例剧本原文
- *  - GET  /api/health        健康检查（无需登录）
+ *  - 鉴权：单一访问密钥 + 签名 Cookie
+ *  - 目录：站点 → 项目 → 剧本，支持归档 / 恢复
+ *  - 剧本：保存带 baseUpdatedAt 并发校验，自动备份
+ *  - 历史版本：列表 / 预览 / 恢复（data/backups/<scriptId>）
  *  - 其余路径托管 dist/ 静态资源
  */
 import http from 'node:http';
@@ -245,6 +241,123 @@ function findScript(library, scriptId) {
     }
   }
   return null;
+}
+
+function isRefArchived(ref) {
+  return Boolean(ref?.entry?.archivedAt || ref?.project?.archivedAt || ref?.site?.archivedAt);
+}
+
+/** 工作区树：剔除已归档的站点 / 项目 / 剧本，但保留原始顺序 */
+function activeTree(library) {
+  return {
+    ...library,
+    sites: (library.sites || [])
+      .filter((site) => !site.archivedAt)
+      .map((site) => ({
+        ...site,
+        projects: (site.projects || [])
+          .filter((project) => !project.archivedAt)
+          .map((project) => ({
+            ...project,
+            scripts: (project.scripts || []).filter((script) => !script.archivedAt),
+          })),
+      })),
+  };
+}
+
+/** 归档页只列「最外层被归档」的节点，子级随父级一起隐藏 */
+function buildTrash(library) {
+  const items = [];
+  for (const site of library.sites || []) {
+    const projects = site.projects || [];
+    if (site.archivedAt) {
+      const scripts = projects.reduce((count, project) => count + (project.scripts || []).length, 0);
+      const words = projects.reduce(
+        (count, project) =>
+          count +
+          (project.scripts || []).reduce((sum, script) => sum + (script.stats?.words || 0), 0),
+        0,
+      );
+      items.push({
+        kind: 'site',
+        id: site.id,
+        name: site.name,
+        archivedAt: site.archivedAt,
+        path: [],
+        counts: { projects: projects.length, scripts, words },
+      });
+      continue;
+    }
+
+    for (const project of projects) {
+      const scripts = project.scripts || [];
+      if (project.archivedAt) {
+        items.push({
+          kind: 'project',
+          id: project.id,
+          name: project.name,
+          archivedAt: project.archivedAt,
+          path: [site.name],
+          counts: {
+            scripts: scripts.length,
+            scenes: scripts.reduce((sum, script) => sum + (script.stats?.scenes || 0), 0),
+            words: scripts.reduce((sum, script) => sum + (script.stats?.words || 0), 0),
+          },
+        });
+        continue;
+      }
+
+      for (const script of scripts) {
+        if (!script.archivedAt) continue;
+        items.push({
+          kind: 'script',
+          id: script.id,
+          name: script.title,
+          archivedAt: script.archivedAt,
+          path: [site.name, project.name],
+          counts: {
+            scripts: 1,
+            scenes: script.stats?.scenes || 0,
+            words: script.stats?.words || 0,
+          },
+        });
+      }
+    }
+  }
+
+  return items.sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)));
+}
+
+const BACKUP_FILE_RE = /^script-[0-9A-Za-z._-]+\.json$/;
+
+function backupFilePath(scriptId, file) {
+  if (!BACKUP_FILE_RE.test(file)) throw new HttpError(400, '备份文件名不合法');
+  const dir = path.resolve(BACKUP_DIR, scriptId);
+  const full = path.resolve(dir, file);
+  if (!full.startsWith(`${dir}${path.sep}`)) throw new HttpError(400, '备份路径不合法');
+  return full;
+}
+
+async function listBackups(scriptId) {
+  const dir = path.join(BACKUP_DIR, scriptId);
+  let files = [];
+  try {
+    files = await fs.readdir(dir);
+  } catch {
+    return [];
+  }
+
+  const items = [];
+  for (const file of files) {
+    if (!BACKUP_FILE_RE.test(file)) continue;
+    try {
+      const stat = await fs.stat(path.join(dir, file));
+      items.push({ file, size: stat.size, updatedAt: stat.mtime.toISOString() });
+    } catch {
+      /* 文件在读取过程中被清理时忽略 */
+    }
+  }
+  return items.sort((a, b) => b.file.localeCompare(a.file));
 }
 
 let libraryCache = null;
@@ -676,7 +789,71 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/tree' && req.method === 'GET') {
       const library = await getLibrary();
-      sendJson(res, 200, library);
+      sendJson(res, 200, activeTree(library));
+      return;
+    }
+
+    if (pathname === '/api/trash' && req.method === 'GET') {
+      const library = await getLibrary();
+      sendJson(res, 200, { items: buildTrash(library) });
+      return;
+    }
+
+    const archiveMatch = pathname.match(
+      /^\/api\/(sites|projects|scripts)\/([^/]+)\/(archive|restore)$/,
+    );
+    if (archiveMatch && req.method === 'POST') {
+      const kind = archiveMatch[1];
+      const id = decodeURIComponent(archiveMatch[2]);
+      const action = archiveMatch[3];
+      const library = await getLibrary();
+
+      let node = null;
+      let site = null;
+      let project = null;
+      if (kind === 'sites') {
+        node = findSite(library, id);
+        site = node;
+      } else if (kind === 'projects') {
+        const ref = findProject(library, id);
+        if (ref) {
+          node = ref.project;
+          site = ref.site;
+        }
+      } else {
+        const ref = findScript(library, id);
+        if (ref) {
+          node = ref.entry;
+          site = ref.site;
+          project = ref.project;
+        }
+      }
+      if (!node) throw new HttpError(404, '目标不存在');
+
+      if (action === 'archive') {
+        if (!node.archivedAt) node.archivedAt = nowIso();
+        if (project) project.updatedAt = nowIso();
+        if (site) site.updatedAt = nowIso();
+      } else {
+        // 子级不能越过仍在归档中的父级单独恢复
+        if (kind === 'scripts' && (project?.archivedAt || site?.archivedAt)) {
+          throw new HttpError(409, '请先恢复所属项目或站点');
+        }
+        if (kind === 'projects' && site?.archivedAt) {
+          throw new HttpError(409, '请先恢复所属站点');
+        }
+        if (node.archivedAt) delete node.archivedAt;
+        if (project) project.updatedAt = nowIso();
+        if (site) site.updatedAt = nowIso();
+      }
+
+      await saveLibrary(library);
+      sendJson(res, 200, {
+        ok: true,
+        kind,
+        id,
+        archivedAt: node.archivedAt || null,
+      });
       return;
     }
 
@@ -705,6 +882,7 @@ const server = http.createServer(async (req, res) => {
       const library = await getLibrary();
       const site = findSite(library, siteId);
       if (!site) throw new HttpError(404, '站点不存在');
+      if (site.archivedAt) throw new HttpError(410, '站点已归档，请先从归档中恢复');
       if (req.method === 'GET') {
         sendJson(res, 200, site);
         return;
@@ -732,6 +910,7 @@ const server = http.createServer(async (req, res) => {
       const library = await getLibrary();
       const site = findSite(library, siteId);
       if (!site) throw new HttpError(404, '站点不存在');
+      if (site.archivedAt) throw new HttpError(409, '站点已归档，无法新增项目');
       const body = await readJsonBody(req);
       const stamp = nowIso();
       const project = {
@@ -760,6 +939,9 @@ const server = http.createServer(async (req, res) => {
       const library = await getLibrary();
       const ref = findProject(library, projectId);
       if (!ref) throw new HttpError(404, '项目不存在');
+      if (ref.project.archivedAt || ref.site.archivedAt) {
+        throw new HttpError(410, '项目已归档，请先从归档中恢复');
+      }
       if (req.method === 'GET') {
         sendJson(res, 200, ref.project);
         return;
@@ -793,6 +975,9 @@ const server = http.createServer(async (req, res) => {
       const library = await getLibrary();
       const ref = findProject(library, projectId);
       if (!ref) throw new HttpError(404, '项目不存在');
+      if (ref.project.archivedAt || ref.site.archivedAt) {
+        throw new HttpError(409, '项目已归档，无法新增剧本');
+      }
       const body = await readJsonBody(req);
       const script = buildBlankScript(body);
       const scriptId = newId('scr_');
@@ -811,7 +996,9 @@ const server = http.createServer(async (req, res) => {
     if (scriptExportMatch && req.method === 'GET') {
       const scriptId = decodeURIComponent(scriptExportMatch[1]);
       const library = await getLibrary();
-      if (!findScript(library, scriptId)) throw new HttpError(404, '剧本不存在');
+      const ref = findScript(library, scriptId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
       const data = await readScriptFile(scriptId);
       const filename = `${data.meta?.title || 'script'}.md`;
       res.writeHead(200, {
@@ -823,12 +1010,84 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    const backupListMatch = pathname.match(/^\/api\/scripts\/([^/]+)\/backups$/);
+    if (backupListMatch && req.method === 'GET') {
+      const scriptId = decodeURIComponent(backupListMatch[1]);
+      const library = await getLibrary();
+      const ref = findScript(library, scriptId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
+      sendJson(res, 200, { items: await listBackups(scriptId) });
+      return;
+    }
+
+    const backupRestoreMatch = pathname.match(
+      /^\/api\/scripts\/([^/]+)\/backups\/([^/]+)\/restore$/,
+    );
+    if (backupRestoreMatch && req.method === 'POST') {
+      const scriptId = decodeURIComponent(backupRestoreMatch[1]);
+      const file = decodeURIComponent(backupRestoreMatch[2]);
+      const library = await getLibrary();
+      const ref = findScript(library, scriptId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
+
+      const full = backupFilePath(scriptId, file);
+      let parsed;
+      try {
+        parsed = JSON.parse(await fs.readFile(full, 'utf8'));
+      } catch {
+        throw new HttpError(400, '备份文件缺失或已损坏');
+      }
+      const script = normalizeScript(migrateScript(parsed));
+      await backupScript(scriptId);
+      await atomicWrite(scriptFile(scriptId), script);
+      const entry = scriptEntry(scriptId, script, ref.entry);
+      ref.project.scripts = ref.project.scripts.map((item) =>
+        item.id === scriptId ? entry : item,
+      );
+      ref.project.updatedAt = script.meta.updatedAt;
+      ref.site.updatedAt = script.meta.updatedAt;
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, script, entry, restoredFrom: file });
+      return;
+    }
+
+    const backupFileMatch = pathname.match(
+      /^\/api\/scripts\/([^/]+)\/backups\/([^/]+)$/,
+    );
+    if (backupFileMatch && req.method === 'GET') {
+      const scriptId = decodeURIComponent(backupFileMatch[1]);
+      const file = decodeURIComponent(backupFileMatch[2]);
+      const library = await getLibrary();
+      const ref = findScript(library, scriptId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
+
+      const full = backupFilePath(scriptId, file);
+      let parsed;
+      try {
+        parsed = JSON.parse(await fs.readFile(full, 'utf8'));
+      } catch {
+        throw new HttpError(400, '备份文件缺失或已损坏');
+      }
+      const stat = await fs.stat(full);
+      sendJson(res, 200, {
+        file,
+        size: stat.size,
+        updatedAt: stat.mtime.toISOString(),
+        script: migrateScript(parsed),
+      });
+      return;
+    }
+
     const scriptMatch = pathname.match(/^\/api\/scripts\/([^/]+)$/);
     if (scriptMatch) {
       const scriptId = decodeURIComponent(scriptMatch[1]);
       const library = await getLibrary();
       const ref = findScript(library, scriptId);
       if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
       if (req.method === 'GET') {
         const script = await readScriptFile(scriptId);
         sendJson(res, 200, script);
@@ -836,6 +1095,19 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'PUT') {
         const body = await readJsonBody(req);
+        const baseUpdatedAt = asText(body.baseUpdatedAt, 64).trim();
+        if (body.force !== true && baseUpdatedAt) {
+          let current = null;
+          try {
+            current = JSON.parse(await fs.readFile(scriptFile(scriptId), 'utf8'));
+          } catch {
+            current = null;
+          }
+          const currentUpdatedAt = asText(current?.meta?.updatedAt, 64).trim();
+          if (currentUpdatedAt && currentUpdatedAt !== baseUpdatedAt) {
+            throw new HttpError(409, '剧本已在别处更新，请重新载入后再保存');
+          }
+        }
         const script = normalizeScript(body);
         script.meta.updatedAt = nowIso();
         await backupScript(scriptId);
@@ -882,11 +1154,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  const projectCount = bootstrapLibrary.sites.reduce(
+  const active = activeTree(bootstrapLibrary);
+  const projectCount = active.sites.reduce(
     (total, site) => total + site.projects.length,
     0,
   );
-  const scriptCount = bootstrapLibrary.sites.reduce(
+  const scriptCount = active.sites.reduce(
     (total, site) =>
       total + site.projects.reduce((count, project) => count + project.scripts.length, 0),
     0,
@@ -895,7 +1168,7 @@ server.listen(PORT, HOST, () => {
   console.log(`[scenario] 访问密钥：${ACCESS_KEY}`);
   console.log('[scenario] 更换密钥：编辑 data/.access-key 后重启，或设置 SCENARIO_KEY');
   console.log(
-    `[scenario] 数据 data/library.json · ${bootstrapLibrary.sites.length} 站点 / ${projectCount} 项目 / ${scriptCount} 剧本`,
+    `[scenario] 数据 data/library.json · ${active.sites.length} 站点 / ${projectCount} 项目 / ${scriptCount} 剧本`,
   );
 });
 

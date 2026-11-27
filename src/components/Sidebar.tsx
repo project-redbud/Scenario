@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import {
+  Archive,
   Building2,
   ChevronRight,
   FileText,
@@ -319,6 +320,17 @@ export function SidebarInner({
             </nav>
           </>
         ) : null}
+
+        <div className="mt-6 border-t border-line pt-3">
+          <NavItem
+            href={href.trash()}
+            active={route.name === 'trash'}
+            icon={<Archive size={14} />}
+            onNavigate={onNavigate}
+          >
+            归档
+          </NavItem>
+        </div>
       </div>
 
       <div className="border-t border-line px-4 py-3">

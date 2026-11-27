@@ -1,18 +1,20 @@
-import { ArrowUpRight, Plus, Settings2 } from 'lucide-react';
+import { Archive, ArrowUpRight, Plus, Settings2 } from 'lucide-react';
 import { href } from '../lib/hooks';
 import { useWorkspace } from '../lib/workspace';
 import type { SiteNode } from '../types';
 import { formatDate, tint } from '../lib/utils';
-import { Button, EmptyHint, StatGrid, StatusBadge } from './ui';
+import { Button, EmptyHint, IconButton, StatGrid, StatusBadge } from './ui';
 
 export function SiteView({
   site,
   onCreateProject,
   onEdit,
+  onArchive,
 }: {
   site: SiteNode;
   onCreateProject: () => void;
   onEdit: () => void;
+  onArchive: () => void;
 }) {
   const { tree } = useWorkspace();
   if (!tree) return null;
@@ -54,6 +56,9 @@ export function SiteView({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <IconButton onClick={onArchive} title="移到归档" aria-label="归档站点">
+            <Archive size={15} />
+          </IconButton>
           <Button variant="outline" onClick={onEdit}>
             <Settings2 size={13} />
             站点设置

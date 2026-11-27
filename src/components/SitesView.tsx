@@ -1,5 +1,5 @@
-import { ArrowUpRight, Plus } from 'lucide-react';
-import { href } from '../lib/hooks';
+import { Archive, ArrowUpRight, Plus } from 'lucide-react';
+import { href, navigate } from '../lib/hooks';
 import { useWorkspace } from '../lib/workspace';
 import { formatDate, initial, tint } from '../lib/utils';
 import { Button, EmptyHint, StatGrid } from './ui';
@@ -39,10 +39,16 @@ export function SitesView({ onCreate }: { onCreate: () => void }) {
             站点下放项目，项目下放剧本。每个剧本有独立的角色、场次与分镜。
           </p>
         </div>
-        <Button variant="primary" onClick={onCreate}>
-          <Plus size={13} />
-          新增站点
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => navigate(href.trash())}>
+            <Archive size={13} />
+            归档
+          </Button>
+          <Button variant="primary" onClick={onCreate}>
+            <Plus size={13} />
+            新增站点
+          </Button>
+        </div>
       </div>
 
       <div className="mt-7">

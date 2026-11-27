@@ -13,11 +13,13 @@ import {
   type ReadingScale,
   type Theme,
 } from './lib/hooks';
-import { consumeAutoEdit, requestAutoEdit } from './lib/utils';
+import { consumeAutoEdit, requestAutoEdit, scriptStats } from './lib/utils';
 import type { ProjectNode, Route, SiteNode } from './types';
 import { CharactersView } from './components/CharactersView';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { CreateDialog } from './components/CreateDialog';
 import { ExportDialog } from './components/ExportDialog';
+import { HistoryDialog } from './components/HistoryDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { LoginScreen } from './components/Login';
 import { Overview } from './components/Overview';
@@ -32,6 +34,7 @@ import { SiteDialog } from './components/SiteDialog';
 import { SitesView } from './components/SitesView';
 import { SiteView } from './components/SiteView';
 import { TopBar, type Crumb } from './components/TopBar';
+import { TrashView } from './components/TrashView';
 import { Button, IconButton, ToastProvider, useToast } from './components/ui';
 
 function LoadingScreen() {
@@ -79,9 +82,16 @@ function InlineError({ message, onRetry }: { message: string; onRetry: () => voi
         </div>
         <h2 className="mt-3 text-[16px] font-semibold text-ink">剧本读取失败</h2>
         <p className="mt-2 text-[12px] text-ink-3">{message}</p>
-        <Button variant="outline" className="mt-4" onClick={onRetry}>
-          重试
-        </Button>
+        <div className="mt-4 flex items-center justify-center gap-2">
+          <Button variant="outline" onClick={onRetry}>
+            重试
+          </Button>
+          {message.includes('归档') ? (
+            <Button variant="ghost" onClick={() => navigate(href.trash())}>
+              查看归档
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -93,9 +103,12 @@ function NotFound({ label }: { label: string }) {
       <div className="font-mono text-[9.5px] tracking-[0.3em] text-ink-4">NOT FOUND</div>
       <h1 className="mt-3 text-[24px] font-semibold tracking-tight text-ink">找不到这个{label}</h1>
       <p className="mt-2 text-[12.5px] text-ink-3">它可能已被删除，或者链接不完整。</p>
-      <Button className="mt-5" onClick={() => navigate(href.sites())}>
-        返回站点
-      </Button>
+        <div className="mt-5 flex items-center justify-center gap-2">
+          <Button onClick={() => navigate(href.sites())}>返回站点</Button>
+          <Button variant="ghost" onClick={() => navigate(href.trash())}>
+            查看归档
+          </Button>
+        </div>
     </div>
   );
 }
@@ -124,6 +137,22 @@ function EditBar({ onSave }: { onSave: () => Promise<void> }) {
   );
 }
 
+type ArchiveKind = 'site' | 'project' | 'script';
+
+interface ArchiveTarget {
+  kind: ArchiveKind;
+  id: string;
+  name: string;
+  redirect: string;
+  counts: Array<{ label: string; value: number }>;
+}
+
+const ARCHIVE_LABEL: Record<ArchiveKind, string> = {
+  site: '站点',
+  project: '项目',
+  script: '剧本',
+};
+
 function Shell({
   route,
   theme,
@@ -148,13 +177,16 @@ function Shell({
     save,
     reload,
   } = useStore();
-  const { findSite, findProject, findScript } = useWorkspace();
+  const { findSite, findProject, findScript, archiveNode } = useWorkspace();
   const toast = useToast();
 
   const [editing, setEditing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
+  const [archiving, setArchiving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [siteDialog, setSiteDialog] = useState<{ open: boolean; site?: SiteNode | null }>({
@@ -176,7 +208,7 @@ function Shell({
   const handleSave = async () => {
     const result = await save();
     if (result.ok) toast('已保存');
-    else toast(result.error || '保存失败', 'error');
+    else if (!result.conflict) toast(result.error || '保存失败', 'error');
   };
 
   useEffect(() => {
@@ -235,14 +267,86 @@ function Shell({
     setCreateOpen(true);
   };
 
-  const crumbs: Crumb[] = [{ label: '站点', href: href.sites() }];
-  if (siteNode) crumbs.push({ label: siteNode.name, href: href.site(siteNode.id) });
-  if (projectNode) crumbs.push({ label: projectNode.name, href: href.project(projectNode.id) });
-  if (scriptRef) {
-    crumbs.push({
-      label: script?.meta.title || scriptRef.script.title,
-      href: href.script(scriptRef.script.id),
+  const canArchive = () => {
+    if (dirty) {
+      toast('当前剧本有未保存的修改，请先保存或放弃后再归档', 'error');
+      return false;
+    }
+    return true;
+  };
+
+  const askArchiveSite = () => {
+    if (!siteNode || !canArchive()) return;
+    const scriptCount = siteNode.projects.reduce(
+      (count, project) => count + project.scripts.length,
+      0,
+    );
+    setArchiveTarget({
+      kind: 'site',
+      id: siteNode.id,
+      name: siteNode.name,
+      redirect: href.sites(),
+      counts: [
+        { label: '项目', value: siteNode.projects.length },
+        { label: '剧本', value: scriptCount },
+      ],
     });
+  };
+
+  const askArchiveProject = () => {
+    if (!projectNode || !canArchive()) return;
+    setArchiveTarget({
+      kind: 'project',
+      id: projectNode.id,
+      name: projectNode.name,
+      redirect: siteNode ? href.site(siteNode.id) : href.sites(),
+      counts: [{ label: '剧本', value: projectNode.scripts.length }],
+    });
+  };
+
+  const askArchiveScript = () => {
+    if (!scriptRef || !scriptId || !canArchive()) return;
+    const stats = script ? scriptStats(script) : scriptRef.script.stats;
+    setArchiveTarget({
+      kind: 'script',
+      id: scriptId,
+      name: script?.meta.title || scriptRef.script.title,
+      redirect: href.project(scriptRef.project.id),
+      counts: [
+        { label: '场次', value: stats.scenes },
+        { label: '台词', value: stats.dialogue ?? 0 },
+        { label: '字数', value: stats.words },
+      ],
+    });
+  };
+
+  const confirmArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiving(true);
+    const result = await archiveNode(archiveTarget.kind, archiveTarget.id);
+    setArchiving(false);
+    if (!result.ok) {
+      toast(result.error || '归档失败', 'error');
+      return;
+    }
+    const target = archiveTarget;
+    setArchiveTarget(null);
+    toast(`「${target.name}」已移入归档`);
+    navigate(target.redirect);
+  };
+
+  const crumbs: Crumb[] = [{ label: '站点', href: href.sites() }];
+  if (route.name === 'trash') {
+    crumbs.push({ label: '归档' });
+  } else {
+    if (siteNode) crumbs.push({ label: siteNode.name, href: href.site(siteNode.id) });
+    if (projectNode) crumbs.push({ label: projectNode.name, href: href.project(projectNode.id) });
+    if (scriptRef) {
+      crumbs.push({
+        label: script?.meta.title || scriptRef.script.title,
+        href: href.script(scriptRef.script.id),
+      });
+    }
   }
 
   const currentScene =
@@ -253,7 +357,9 @@ function Shell({
   // 标签页标题跟着当前站点 / 项目 / 剧本走，不再写死示例名
   useEffect(() => {
     const parts: string[] = [];
-    if (route.name === 'script' && script) {
+    if (route.name === 'trash') {
+      parts.push('归档', '剧本工作台');
+    } else if (route.name === 'script' && script) {
       if (route.view === 'scene' && currentScene) {
         parts.push(currentScene.title, script.meta.title);
       } else if (route.view === 'characters') {
@@ -294,6 +400,8 @@ function Shell({
         onSearch={() => setSearchOpen(true)}
         onImport={() => setImportOpen(true)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenHistory={() => setHistoryOpen(true)}
+        onArchiveScript={scriptId ? askArchiveScript : undefined}
         onCreateScript={
           scriptId && createProjectId ? openCreateScript : undefined
         }
@@ -315,12 +423,15 @@ function Shell({
             <SitesView onCreate={() => setSiteDialog({ open: true, site: null })} />
           ) : null}
 
+          {route.name === 'trash' ? <TrashView /> : null}
+
           {route.name === 'site' ? (
             siteNode ? (
               <SiteView
                 site={siteNode}
                 onCreateProject={() => setProjectDialog({ open: true, project: null })}
                 onEdit={() => setSiteDialog({ open: true, site: siteNode })}
+                onArchive={askArchiveSite}
               />
             ) : (
               <NotFound label="站点" />
@@ -334,6 +445,7 @@ function Shell({
                 site={siteNode}
                 onCreateScript={openCreateScript}
                 onEdit={() => setProjectDialog({ open: true, project: projectNode })}
+                onArchive={askArchiveProject}
               />
             ) : (
               <NotFound label="项目" />
@@ -382,7 +494,40 @@ function Shell({
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+      <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        title={
+          archiveTarget
+            ? `归档${ARCHIVE_LABEL[archiveTarget.kind]}「${archiveTarget.name}」？`
+            : '归档'
+        }
+        description="归档不会删除数据：它会从工作区隐藏，剧本文件与历史备份都会保留，可以随时在「归档」中恢复。"
+        confirmLabel="移到归档"
+        busyLabel="归档中…"
+        busy={archiving}
+        onConfirm={() => void confirmArchive()}
+        onClose={() => setArchiveTarget(null)}
+      >
+        {archiveTarget ? (
+          <div className="rounded-xl border border-line bg-surface-2/60 p-3">
+            <div className="font-mono text-[9px] tracking-[0.18em] text-ink-4">将一并归档</div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-ink-2">
+              {archiveTarget.counts.map((item) => (
+                <span key={item.label}>
+                  {item.label}
+                  <span className="ml-1 font-mono text-ink-4">{item.value}</span>
+                </span>
+              ))}
+            </div>
+            <p className="mt-2 text-[10.5px] leading-relaxed text-ink-4">
+              归档后可在左侧「归档」页恢复；剧本文件不会被删除。
+            </p>
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <SiteDialog
         open={siteDialog.open}

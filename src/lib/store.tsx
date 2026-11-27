@@ -10,13 +10,14 @@ import {
 import { CHARACTER_COLORS, NARRATOR_LABELS } from '../../shared/parser.js';
 import type { Character, LineType, Scene, Script, ScriptLine } from '../types';
 import {
+  ApiError,
   fetchScript,
   saveScript as apiSave,
 } from './api';
 import { useWorkspace } from './workspace';
 import { newBeat, newScene, uid } from './utils';
 
-type SaveResult = { ok: boolean; error?: string };
+type SaveResult = { ok: boolean; error?: string; conflict?: boolean };
 export type ImportMode = 'replace' | 'append';
 
 interface Actions {
@@ -50,8 +51,11 @@ interface StoreValue {
   /** 防剧透：开启后，台词优先显示「显示为」里的场景称呼 */
   spoilerGuard: boolean;
   toggleSpoilerGuard: () => void;
+  /** 保存时检测到磁盘版本更新 */
+  conflict: boolean;
+  clearConflict: () => void;
   actions: Actions;
-  save: () => Promise<SaveResult>;
+  save: (options?: { force?: boolean }) => Promise<SaveResult>;
   discard: () => void;
   reload: () => Promise<void>;
 }
@@ -133,6 +137,7 @@ export function StoreProvider({
     scriptId ? 'loading' : 'ready',
   );
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
   const [spoilerGuard, setSpoilerGuard] = useState<boolean>(() => {
     try {
       return localStorage.getItem('scenario:spoiler-guard') === '1';
@@ -157,11 +162,13 @@ export function StoreProvider({
       setBaseline(null);
       setDirty(false);
       setError('');
+      setConflict(false);
       setPhase('ready');
       return;
     }
     setPhase('loading');
     setError('');
+    setConflict(false);
     try {
       const data = await fetchScript(scriptId);
       setScript(data);
@@ -529,12 +536,15 @@ export function StoreProvider({
     [mutate],
   );
 
-  const save = useCallback(async (): Promise<SaveResult> => {
+  const save = useCallback<StoreValue['save']>(async (options = {}) => {
     if (!script || !scriptId) return { ok: false, error: '剧本尚未加载' };
     const prepared = withAllSpeakers(script);
     setSaving(true);
     try {
-      const result = await apiSave(scriptId, prepared);
+      const result = await apiSave(scriptId, prepared, {
+        baseUpdatedAt: script.meta.updatedAt,
+        force: options.force,
+      });
       const saved = result.script || {
         ...prepared,
         meta: { ...prepared.meta, updatedAt: result.updatedAt },
@@ -542,9 +552,18 @@ export function StoreProvider({
       setScript(saved);
       setBaseline(saved);
       setDirty(false);
+      setConflict(false);
       await refreshTree();
       return { ok: true };
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setConflict(true);
+        return {
+          ok: false,
+          conflict: true,
+          error: err.message || '剧本已在别处更新',
+        };
+      }
       return { ok: false, error: err instanceof Error ? err.message : '保存失败' };
     } finally {
       setSaving(false);
@@ -555,7 +574,10 @@ export function StoreProvider({
     if (!baseline) return;
     setScript(baseline);
     setDirty(false);
+    setConflict(false);
   }, [baseline]);
+
+  const clearConflict = useCallback(() => setConflict(false), []);
 
   const actions = useMemo<Actions>(
     () => ({
@@ -610,6 +632,8 @@ export function StoreProvider({
       error,
       spoilerGuard,
       toggleSpoilerGuard,
+      conflict,
+      clearConflict,
       actions,
       save,
       discard,
@@ -624,6 +648,8 @@ export function StoreProvider({
       error,
       spoilerGuard,
       toggleSpoilerGuard,
+      conflict,
+      clearConflict,
       actions,
       save,
       discard,

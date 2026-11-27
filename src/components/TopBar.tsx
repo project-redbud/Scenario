@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  AlertTriangle,
+  Archive,
   Check,
   ChevronRight,
   Clapperboard,
@@ -9,6 +11,7 @@ import {
   FilePlus2,
   FileText,
   FileUp,
+  History,
   LogOut,
   Menu,
   Moon,
@@ -25,7 +28,7 @@ import type { ReadingScale, Theme } from '../lib/hooks';
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { cn } from '../lib/utils';
-import { Button, IconButton, useToast } from './ui';
+import { Button, IconButton, Modal, ModalHeader, useToast } from './ui';
 
 export interface Crumb {
   label: string;
@@ -43,6 +46,8 @@ interface Props {
   onSearch: () => void;
   onImport: () => void;
   onOpenExport: () => void;
+  onOpenHistory?: () => void;
+  onArchiveScript?: () => void;
   onCreateScript?: () => void;
   onOpenMenu: () => void;
   onOpenScriptSettings?: () => void;
@@ -67,16 +72,29 @@ export function TopBar({
   onSearch,
   onImport,
   onOpenExport,
+  onOpenHistory,
+  onArchiveScript,
   onCreateScript,
   onOpenMenu,
   onOpenScriptSettings,
   onOpenProjectSettings,
   onOpenSiteSettings,
 }: Props) {
-  const { script, save, saving, dirty, reload, spoilerGuard, toggleSpoilerGuard } = useStore();
+  const {
+    script,
+    save,
+    saving,
+    dirty,
+    reload,
+    spoilerGuard,
+    toggleSpoilerGuard,
+    conflict,
+    clearConflict,
+  } = useStore();
   const { logout } = useAuth();
   const toast = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [resolving, setResolving] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -91,7 +109,7 @@ export function TopBar({
   const handleSave = async () => {
     const result = await save();
     if (result.ok) toast('已保存');
-    else toast(result.error || '保存失败', 'error');
+    else if (!result.conflict) toast(result.error || '保存失败', 'error');
   };
 
   const handleReload = async () => {
@@ -99,6 +117,26 @@ export function TopBar({
     setMenuOpen(false);
     await reload();
     toast('已从磁盘重新载入');
+  };
+
+  const handleConflictReload = async () => {
+    setResolving(true);
+    await reload();
+    clearConflict();
+    setResolving(false);
+    toast('已重新载入磁盘版本');
+  };
+
+  const handleConflictForce = async () => {
+    setResolving(true);
+    const result = await save({ force: true });
+    setResolving(false);
+    if (result.ok) {
+      clearConflict();
+      toast('已用本地内容覆盖');
+    } else {
+      toast(result.error || '覆盖失败', 'error');
+    }
   };
 
   const handleLogout = async () => {
@@ -120,7 +158,8 @@ export function TopBar({
   ].filter(Boolean) as Array<{ icon: ReactNode; label: string; action: () => void }>;
 
   return (
-    <header className="glass no-print sticky top-0 z-40 border-b border-line">
+    <>
+      <header className="glass no-print sticky top-0 z-40 border-b border-line">
       <div className="mx-auto flex h-14 max-w-[1540px] items-center gap-2 px-3 sm:px-5">
         <IconButton className="lg:hidden" onClick={onOpenMenu} aria-label="打开导航">
           <Menu size={16} />
@@ -301,6 +340,18 @@ export function TopBar({
                   </MenuItem>
                 ))}
 
+                {script && onArchiveScript ? (
+                  <MenuItem
+                    icon={<Archive size={13} />}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onArchiveScript();
+                    }}
+                  >
+                    归档剧本…
+                  </MenuItem>
+                ) : null}
+
                 {script ? (
                   <>
                     <div className="my-1 h-px bg-line" />
@@ -322,6 +373,17 @@ export function TopBar({
                     >
                       导出剧本文本…
                     </MenuItem>
+                    {onOpenHistory ? (
+                      <MenuItem
+                        icon={<History size={13} />}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenHistory();
+                        }}
+                      >
+                        历史版本…
+                      </MenuItem>
+                    ) : null}
                     <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
                       从磁盘重新载入
                     </MenuItem>
@@ -344,6 +406,43 @@ export function TopBar({
         </div>
       </div>
     </header>
+
+      <Modal open={conflict} onClose={clearConflict} width="max-w-[460px]" label="保存冲突">
+        <ModalHeader
+          title="剧本已在别处更新"
+          desc="磁盘上的版本比当前页面新，直接保存会覆盖它。"
+          onClose={clearConflict}
+          icon={<AlertTriangle size={15} />}
+        />
+        <div className="px-5 py-4">
+          <p className="text-[12px] leading-[1.9] text-ink-3">
+            可以重新载入磁盘版本（放弃当前页面的修改），或用当前内容强制覆盖。强制覆盖前，服务端仍会备份磁盘上的版本。
+          </p>
+          <p className="mt-2 text-[10.5px] leading-relaxed text-ink-4">
+            常见原因：另一个标签页保存过，或磁盘文件被外部修改。
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3">
+          <Button variant="ghost" onClick={clearConflict} disabled={resolving}>
+            稍后处理
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => void handleConflictReload()}
+            disabled={resolving}
+          >
+            重新载入
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => void handleConflictForce()}
+            disabled={resolving}
+          >
+            {resolving ? '处理中…' : '强制覆盖'}
+          </Button>
+        </div>
+      </Modal>
+    </>
   );
 }
 

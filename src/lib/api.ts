@@ -4,6 +4,7 @@ import type {
   Script,
   ScriptSummary,
   SiteNode,
+  TrashItem,
 } from '../types';
 
 export class ApiError extends Error {
@@ -87,6 +88,38 @@ export async function fetchTree(): Promise<Library> {
   return parseJson<Library>(response);
 }
 
+export type ArchiveKind = 'site' | 'project' | 'script';
+
+const ARCHIVE_PATH: Record<ArchiveKind, string> = {
+  site: 'sites',
+  project: 'projects',
+  script: 'scripts',
+};
+
+export async function fetchTrash(): Promise<{ items: TrashItem[] }> {
+  const response = await fetch('/api/trash', {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  return parseJson<{ items: TrashItem[] }>(response);
+}
+
+export async function archiveNode(kind: ArchiveKind, id: string): Promise<void> {
+  const response = await fetch(
+    `/api/${ARCHIVE_PATH[kind]}/${encodeURIComponent(id)}/archive`,
+    { method: 'POST' },
+  );
+  await parseJson<{ ok: boolean }>(response);
+}
+
+export async function restoreNode(kind: ArchiveKind, id: string): Promise<void> {
+  const response = await fetch(
+    `/api/${ARCHIVE_PATH[kind]}/${encodeURIComponent(id)}/restore`,
+    { method: 'POST' },
+  );
+  await parseJson<{ ok: boolean }>(response);
+}
+
 export async function createSite(input: SiteInput): Promise<SiteNode> {
   const response = await fetch('/api/sites', {
     method: 'POST',
@@ -167,15 +200,57 @@ export async function fetchScript(scriptId: string): Promise<Script> {
 export async function saveScript(
   scriptId: string,
   script: Script,
+  options: { baseUpdatedAt?: string; force?: boolean } = {},
 ): Promise<{ ok: boolean; updatedAt: string; script?: Script; entry?: ScriptSummary }> {
   const response = await fetch(`/api/scripts/${encodeURIComponent(scriptId)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(script),
+    body: JSON.stringify({
+      ...script,
+      baseUpdatedAt: options.baseUpdatedAt,
+      force: options.force === true ? true : undefined,
+    }),
   });
   return parseJson<{ ok: boolean; updatedAt: string; script?: Script; entry?: ScriptSummary }>(
     response,
   );
+}
+
+export interface BackupInfo {
+  file: string;
+  size: number;
+  updatedAt: string;
+}
+
+export async function fetchBackups(scriptId: string): Promise<BackupInfo[]> {
+  const response = await fetch(
+    `/api/scripts/${encodeURIComponent(scriptId)}/backups`,
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+  );
+  const data = await parseJson<{ items: BackupInfo[] }>(response);
+  return data.items;
+}
+
+export async function fetchBackup(
+  scriptId: string,
+  file: string,
+): Promise<{ file: string; size: number; updatedAt: string; script: Script }> {
+  const response = await fetch(
+    `/api/scripts/${encodeURIComponent(scriptId)}/backups/${encodeURIComponent(file)}`,
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+  );
+  return parseJson<{ file: string; size: number; updatedAt: string; script: Script }>(response);
+}
+
+export async function restoreBackup(
+  scriptId: string,
+  file: string,
+): Promise<{ ok: boolean; script: Script; entry: ScriptSummary }> {
+  const response = await fetch(
+    `/api/scripts/${encodeURIComponent(scriptId)}/backups/${encodeURIComponent(file)}/restore`,
+    { method: 'POST' },
+  );
+  return parseJson<{ ok: boolean; script: Script; entry: ScriptSummary }>(response);
 }
 
 export function exportMarkdownUrl(scriptId: string): string {

@@ -40,6 +40,8 @@ interface WorkspaceValue {
     projectId: string,
     payload: api.NewScriptPayload,
   ) => Promise<Result & { scriptId?: string; sceneId?: string }>;
+  archiveNode: (kind: api.ArchiveKind, id: string) => Promise<Result>;
+  restoreNode: (kind: api.ArchiveKind, id: string) => Promise<Result>;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -165,6 +167,32 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [load],
   );
 
+  const archiveNode = useCallback<WorkspaceValue['archiveNode']>(
+    async (kind, id) => {
+      try {
+        await api.archiveNode(kind, id);
+        await load(true);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: messageOf(err) };
+      }
+    },
+    [load],
+  );
+
+  const restoreNode = useCallback<WorkspaceValue['restoreNode']>(
+    async (kind, id) => {
+      try {
+        await api.restoreNode(kind, id);
+        await load(true);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: messageOf(err) };
+      }
+    },
+    [load],
+  );
+
   const value = useMemo<WorkspaceValue>(
     () => ({
       tree,
@@ -179,6 +207,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createProject,
       updateProject,
       createScript,
+      archiveNode,
+      restoreNode,
     }),
     [
       tree,
@@ -193,6 +223,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createProject,
       updateProject,
       createScript,
+      archiveNode,
+      restoreNode,
     ],
   );
 

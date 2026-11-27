@@ -8,6 +8,7 @@ export function parseHash(): Route {
 
   if (head === 'site' && id) return { name: 'site', siteId: id };
   if (head === 'project' && id) return { name: 'project', projectId: id };
+  if (head === 'trash') return { name: 'trash' };
   if (head === 'script' && id) {
     if (sub === 'scene' && sceneId) {
       return { name: 'script', scriptId: id, view: 'scene', sceneId, beatId };
@@ -22,6 +23,7 @@ export function parseHash(): Route {
 
 export const href = {
   sites: () => '#/',
+  trash: () => '#/trash',
   site: (siteId: string) => `#/site/${encodeURIComponent(siteId)}`,
   project: (projectId: string) => `#/project/${encodeURIComponent(projectId)}`,
   script: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}`,

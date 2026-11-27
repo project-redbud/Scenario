@@ -1,19 +1,21 @@
-import { ArrowUpRight, FilePlus2, Settings2 } from 'lucide-react';
+import { Archive, ArrowUpRight, FilePlus2, Settings2 } from 'lucide-react';
 import { href } from '../lib/hooks';
 import type { ProjectNode, SiteNode } from '../types';
 import { formatDate, pad2, tint } from '../lib/utils';
-import { Button, EmptyHint, StatGrid, StatusBadge } from './ui';
+import { Button, EmptyHint, IconButton, StatGrid, StatusBadge } from './ui';
 
 export function ProjectView({
   project,
   site,
   onCreateScript,
   onEdit,
+  onArchive,
 }: {
   project: ProjectNode;
   site: SiteNode;
   onCreateScript: () => void;
   onEdit: () => void;
+  onArchive: () => void;
 }) {
   const sceneTotal = project.scripts.reduce(
     (sum, script) => sum + (script.stats?.scenes || 0),
@@ -57,6 +59,9 @@ export function ProjectView({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <IconButton onClick={onArchive} title="移到归档" aria-label="归档项目">
+            <Archive size={15} />
+          </IconButton>
           <Button variant="outline" onClick={onEdit}>
             <Settings2 size={13} />
             项目设置

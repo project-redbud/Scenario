@@ -76,6 +76,8 @@ export interface ScriptSummary {
   subtitle: string;
   createdAt: string;
   updatedAt: string;
+  /** 移入归档的时间；有值时不出现在工作区，可在归档页恢复 */
+  archivedAt?: string;
   stats: ScriptStats;
 }
 
@@ -87,6 +89,7 @@ export interface ProjectNode {
   color: string;
   createdAt: string;
   updatedAt: string;
+  archivedAt?: string;
   scripts: ScriptSummary[];
 }
 
@@ -97,6 +100,7 @@ export interface SiteNode {
   color: string;
   createdAt: string;
   updatedAt: string;
+  archivedAt?: string;
   projects: ProjectNode[];
 }
 
@@ -106,8 +110,26 @@ export interface Library {
   sites: SiteNode[];
 }
 
+export interface TrashCounts {
+  projects?: number;
+  scripts?: number;
+  scenes?: number;
+  words?: number;
+}
+
+export interface TrashItem {
+  kind: 'site' | 'project' | 'script';
+  id: string;
+  name: string;
+  archivedAt: string;
+  /** 上级名称，例如 ["天象宇宙", "第一章 · 天象楼"] */
+  path: string[];
+  counts: TrashCounts;
+}
+
 export type Route =
   | { name: 'sites' }
+  | { name: 'trash' }
   | { name: 'site'; siteId: string }
   | { name: 'project'; projectId: string }
   | {
