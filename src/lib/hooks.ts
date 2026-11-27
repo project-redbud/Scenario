@@ -16,6 +16,9 @@ export function parseHash(): Route {
     if (sub === 'characters') {
       return { name: 'script', scriptId: id, view: 'characters' };
     }
+    if (sub === 'print') {
+      return { name: 'script', scriptId: id, view: 'print' };
+    }
     return { name: 'script', scriptId: id, view: 'overview' };
   }
   return { name: 'sites' };
@@ -32,6 +35,7 @@ export const href = {
       beatId ? `/${encodeURIComponent(beatId)}` : ''
     }`,
   characters: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/characters`,
+  print: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/print`,
 };
 
 export function navigate(path: string): void {

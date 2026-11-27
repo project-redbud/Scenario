@@ -308,4 +308,36 @@
     max-width: none !important;
     padding: 0 !important;
   }
+
+  /* 打印 / 另存 PDF 的整稿预览 */
+  @page {
+    margin: 18mm 16mm;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .print-doc {
+    width: 100% !important;
+    max-width: none !important;
+  }
+  .print-sheet {
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  .print-scene {
+    break-before: page;
+    page-break-before: always;
+  }
+  .print-scene:first-of-type {
+    break-before: auto;
+    page-break-before: auto;
+  }
+  .print-scene h2,
+  .print-scene h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
 }

@@ -135,7 +135,7 @@ export type Route =
   | {
       name: 'script';
       scriptId: string;
-      view: 'overview' | 'scene' | 'characters';
+      view: 'overview' | 'scene' | 'characters' | 'print';
       sceneId?: string;
       beatId?: string;
     };

@@ -247,6 +247,34 @@ function isRefArchived(ref) {
   return Boolean(ref?.entry?.archivedAt || ref?.project?.archivedAt || ref?.site?.archivedAt);
 }
 
+/** 复制剧本：重新生成所有 id，避免与源剧本互相引用 */
+function cloneScript(source, title) {
+  const script = JSON.parse(JSON.stringify(source));
+  script.meta = {
+    ...script.meta,
+    title: title || `${asText(script.meta?.title, 80) || '未命名剧本'}（副本）`,
+    updatedAt: nowIso(),
+  };
+  script.characters = (script.characters || []).map((character) => ({
+    ...character,
+    id: newId('c_'),
+    identities: (character.identities || []).map((identity) => ({
+      ...identity,
+      id: newId('i_'),
+    })),
+  }));
+  script.scenes = (script.scenes || []).map((scene) => ({
+    ...scene,
+    id: newId('s_'),
+    beats: (scene.beats || []).map((beat) => ({
+      ...beat,
+      id: newId('b_'),
+      lines: (beat.lines || []).map((line) => ({ ...line, id: newId('l_') })),
+    })),
+  }));
+  return script;
+}
+
 /** 工作区树：剔除已归档的站点 / 项目 / 剧本，但保留原始顺序 */
 function activeTree(library) {
   return {
@@ -793,6 +821,105 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 全库搜索：只扫未归档的剧本；命中行附带站点 / 项目 / 剧本上下文
+    if (pathname === '/api/search' && req.method === 'GET') {
+      const url = new URL(req.url || '/', 'http://localhost');
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+      const LIMIT = 80;
+      const hits = [];
+      let total = 0;
+      let scanned = 0;
+      if (q) {
+        const tree = activeTree(await getLibrary());
+        for (const site of tree.sites) {
+          for (const project of site.projects) {
+            for (const entry of project.scripts) {
+              let script;
+              try {
+                script = await readScriptFile(entry.id);
+              } catch {
+                continue;
+              }
+              scanned += 1;
+              const colors = new Map(
+                (script.characters || []).map((character) => [character.name, character.color]),
+              );
+              for (const [si, scene] of (script.scenes || []).entries()) {
+                for (const [bi, beat] of (scene.beats || []).entries()) {
+                  for (const line of beat.lines || []) {
+                    const haystack = [
+                      line.speaker,
+                      line.display,
+                      line.cue,
+                      line.text,
+                      scene.title,
+                      beat.title,
+                    ]
+                      .join(' ')
+                      .toLowerCase();
+                    if (!haystack.includes(q)) continue;
+                    total += 1;
+                    if (hits.length >= LIMIT) continue;
+                    hits.push({
+                      script: { id: entry.id, title: entry.title },
+                      site: { id: site.id, name: site.name },
+                      project: { id: project.id, name: project.name },
+                      scene: { id: scene.id, title: scene.title, index: si },
+                      beat: { id: beat.id, title: beat.title, index: bi },
+                      line: {
+                        id: line.id,
+                        type: line.type,
+                        speaker: line.speaker || '',
+                        display: line.display || '',
+                        cue: line.cue || '',
+                        text: line.text || '',
+                      },
+                      color: colors.get(line.speaker) || '',
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      sendJson(res, 200, { hits, total, scanned, truncated: total > hits.length });
+      return;
+    }
+
+    // 全库备份：library + 所有剧本正文（含已归档），用于迁移或清库前存档
+    if (pathname === '/api/backup.json' && req.method === 'GET') {
+      const library = await getLibrary();
+      const scripts = {};
+      for (const site of library.sites || []) {
+        for (const project of site.projects || []) {
+          for (const entry of project.scripts || []) {
+            try {
+              scripts[entry.id] = await readScriptFile(entry.id);
+            } catch {
+              /* 文件缺失时跳过，备份仍可用 */
+            }
+          }
+        }
+      }
+      const payload = {
+        format: 'scenario-backup',
+        version: 1,
+        exportedAt: nowIso(),
+        library,
+        scripts,
+      };
+      const stamp = payload.exportedAt.slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+      const body = JSON.stringify(payload, null, 2);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="scenario-backup-${stamp}.json"`,
+        'Cache-Control': 'no-store',
+      });
+      res.end(body);
+      return;
+    }
+
     if (pathname === '/api/trash' && req.method === 'GET') {
       const library = await getLibrary();
       sendJson(res, 200, { items: buildTrash(library) });
@@ -1078,6 +1205,71 @@ const server = http.createServer(async (req, res) => {
         updatedAt: stat.mtime.toISOString(),
         script: migrateScript(parsed),
       });
+      return;
+    }
+
+    const scriptMoveMatch = pathname.match(/^\/api\/scripts\/([^/]+)\/move$/);
+    if (scriptMoveMatch && req.method === 'POST') {
+      const scriptId = decodeURIComponent(scriptMoveMatch[1]);
+      const library = await getLibrary();
+      const ref = findScript(library, scriptId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
+
+      const body = await readJsonBody(req);
+      const projectId = asText(body.projectId, 64).trim();
+      const target = findProject(library, projectId);
+      if (!target) throw new HttpError(404, '目标项目不存在');
+      if (target.project.archivedAt || target.site.archivedAt) {
+        throw new HttpError(409, '目标项目已归档，无法移入');
+      }
+      if (target.project.id === ref.project.id) {
+        throw new HttpError(400, '剧本已经在这个项目里');
+      }
+
+      ref.project.scripts = (ref.project.scripts || []).filter((item) => item.id !== scriptId);
+      target.project.scripts.unshift(ref.entry);
+      const stamp = nowIso();
+      ref.project.updatedAt = stamp;
+      ref.site.updatedAt = stamp;
+      target.project.updatedAt = stamp;
+      target.site.updatedAt = stamp;
+      await saveLibrary(library);
+      sendJson(res, 200, {
+        ok: true,
+        entry: ref.entry,
+        project: { id: target.project.id, name: target.project.name },
+        site: { id: target.site.id, name: target.site.name },
+      });
+      return;
+    }
+
+    const scriptCopyMatch = pathname.match(/^\/api\/scripts\/([^/]+)\/copy$/);
+    if (scriptCopyMatch && req.method === 'POST') {
+      const sourceId = decodeURIComponent(scriptCopyMatch[1]);
+      const library = await getLibrary();
+      const ref = findScript(library, sourceId);
+      if (!ref) throw new HttpError(404, '剧本不存在');
+      if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
+
+      const body = await readJsonBody(req);
+      const projectId = asText(body.projectId, 64).trim() || ref.project.id;
+      const target = findProject(library, projectId);
+      if (!target) throw new HttpError(404, '目标项目不存在');
+      if (target.project.archivedAt || target.site.archivedAt) {
+        throw new HttpError(409, '目标项目已归档，无法复制到此处');
+      }
+
+      const source = await readScriptFile(sourceId);
+      const script = cloneScript(source, asText(body.title, 80).trim());
+      const scriptId = newId('scr_');
+      await atomicWrite(scriptFile(scriptId), script);
+      const entry = scriptEntry(scriptId, script);
+      target.project.scripts.unshift(entry);
+      target.project.updatedAt = script.meta.updatedAt;
+      target.site.updatedAt = script.meta.updatedAt;
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, script, entry });
       return;
     }
 

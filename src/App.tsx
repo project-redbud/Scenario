@@ -13,7 +13,8 @@ import {
   type ReadingScale,
   type Theme,
 } from './lib/hooks';
-import { consumeAutoEdit, requestAutoEdit, scriptStats } from './lib/utils';
+import { consumeAutoEdit, downloadFile, requestAutoEdit, scriptStats } from './lib/utils';
+import { copyScript, fetchBackupBundle } from './lib/api';
 import type { ProjectNode, Route, SiteNode } from './types';
 import { CharactersView } from './components/CharactersView';
 import { ConfirmDialog } from './components/ConfirmDialog';
@@ -22,7 +23,9 @@ import { ExportDialog } from './components/ExportDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { LoginScreen } from './components/Login';
+import { MoveScriptDialog } from './components/MoveScriptDialog';
 import { Overview } from './components/Overview';
+import { PrintView } from './components/PrintView';
 import { ProjectDialog } from './components/ProjectDialog';
 import { ProjectView } from './components/ProjectView';
 import { Rail } from './components/Rail';
@@ -240,7 +243,7 @@ function Shell({
     undo,
     redo,
   } = useStore();
-  const { findSite, findProject, findScript, archiveNode } = useWorkspace();
+  const { findSite, findProject, findScript, archiveNode, refresh } = useWorkspace();
   const toast = useToast();
 
   const [editing, setEditing] = useState(false);
@@ -248,6 +251,8 @@ function Shell({
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -315,6 +320,42 @@ function Shell({
   const startEditing = () => setEditing(true);
 
   const openCreateScript = () => setCreateOpen(true);
+
+  const handleMoved = async (projectName: string) => {
+    setMoveOpen(false);
+    await refresh();
+    toast(`已移动到「${projectName}」`);
+  };
+
+  const handleCopy = async () => {
+    if (!scriptId || copying) return;
+    if (dirty) {
+      toast('当前剧本有未保存的修改，请先保存或放弃后再创建副本', 'error');
+      return;
+    }
+    setCopying(true);
+    try {
+      const result = await copyScript(scriptId);
+      await refresh();
+      toast(`已创建副本《${result.entry.title}》`);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '创建副本失败', 'error');
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  const handleBackup = async () => {
+    try {
+      const blob = await fetchBackupBundle();
+      const text = await blob.text();
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
+      downloadFile(`scenario-backup-${stamp}.json`, text, 'application/json');
+      toast('已导出全库备份');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '导出备份失败', 'error');
+    }
+  };
 
   const canArchive = () => {
     if (dirty) {
@@ -413,6 +454,8 @@ function Shell({
         parts.push(currentScene.title, script.meta.title);
       } else if (route.view === 'characters') {
         parts.push('角色档案', script.meta.title);
+      } else if (route.view === 'print') {
+        parts.push('打印预览', script.meta.title);
       } else {
         parts.push(script.meta.title);
         if (projectNode) parts.push(projectNode.name);
@@ -451,6 +494,12 @@ function Shell({
         onOpenExport={() => setExportOpen(true)}
         onOpenHistory={() => setHistoryOpen(true)}
         onArchiveScript={scriptId ? askArchiveScript : undefined}
+        onPrint={scriptId ? () => navigate(href.print(scriptId)) : undefined}
+        onMoveScript={
+          scriptId && createProjectId ? () => setMoveOpen(true) : undefined
+        }
+        onCopyScript={scriptId ? () => void handleCopy() : undefined}
+        onExportBackup={() => void handleBackup()}
         onCreateScript={
           scriptId && createProjectId ? openCreateScript : undefined
         }
@@ -523,6 +572,7 @@ function Shell({
                   />
                 ) : null}
                 {route.view === 'characters' ? <CharactersView editing={editing} /> : null}
+                {route.view === 'print' ? <PrintView scriptId={route.scriptId} /> : null}
                 {route.view === 'scene' && route.sceneId ? (
                   <SceneView
                     sceneId={route.sceneId}
@@ -540,12 +590,25 @@ function Shell({
         ) : null}
       </div>
 
-      <EditBar onSave={handleSave} />
+      {route.name === 'script' && route.view === 'print' ? null : (
+        <EditBar onSave={handleSave} />
+      )}
 
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} />
+
+      {scriptId && createProjectId ? (
+        <MoveScriptDialog
+          open={moveOpen}
+          scriptId={scriptId}
+          scriptTitle={script?.meta.title || scriptRef?.script.title || '剧本'}
+          currentProjectId={createProjectId}
+          onClose={() => setMoveOpen(false)}
+          onMoved={(projectName) => void handleMoved(projectName)}
+        />
+      ) : null}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
       <ConfirmDialog

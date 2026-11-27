@@ -257,6 +257,74 @@ export function exportMarkdownUrl(scriptId: string): string {
   return `/api/scripts/${encodeURIComponent(scriptId)}/export.md`;
 }
 
+/* ---------------- 全库搜索 / 移动 / 复制 / 备份 ---------------- */
+
+export interface SearchHitLine {
+  id: string;
+  type: string;
+  speaker: string;
+  display: string;
+  cue: string;
+  text: string;
+}
+
+export interface LibrarySearchHit {
+  script: { id: string; title: string };
+  site: { id: string; name: string };
+  project: { id: string; name: string };
+  scene: { id: string; title: string; index: number };
+  beat: { id: string; title: string; index: number };
+  line: SearchHitLine;
+  color: string;
+}
+
+export interface LibrarySearchResult {
+  hits: LibrarySearchHit[];
+  total: number;
+  scanned: number;
+  truncated: boolean;
+}
+
+export async function searchLibrary(query: string): Promise<LibrarySearchResult> {
+  const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  return parseJson<LibrarySearchResult>(response);
+}
+
+export async function moveScript(
+  scriptId: string,
+  projectId: string,
+): Promise<{ ok: boolean; project: { id: string; name: string }; site: { id: string; name: string } }> {
+  const response = await fetch(`/api/scripts/${encodeURIComponent(scriptId)}/move`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectId }),
+  });
+  return parseJson(response);
+}
+
+export async function copyScript(
+  scriptId: string,
+  input: { projectId?: string; title?: string } = {},
+): Promise<{ ok: boolean; script: Script; entry: ScriptSummary }> {
+  const response = await fetch(`/api/scripts/${encodeURIComponent(scriptId)}/copy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return parseJson<{ ok: boolean; script: Script; entry: ScriptSummary }>(response);
+}
+
+/** 全库备份（library + 所有剧本正文） */
+export async function fetchBackupBundle(): Promise<Blob> {
+  const response = await fetch('/api/backup.json', { cache: 'no-store' });
+  if (response.status === 401) notifyUnauthorized();
+  if (!response.ok) throw new ApiError(await readError(response), response.status);
+  return response.blob();
+}
+
 export async function fetchSample(): Promise<string> {
   const response = await fetch('/api/sample');
   if (response.status === 401) notifyUnauthorized();

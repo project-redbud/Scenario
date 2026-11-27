@@ -5,18 +5,21 @@ import {
   Check,
   ChevronRight,
   Clapperboard,
+  Copy,
   Download,
   Eye,
   EyeOff,
   FilePlus2,
   FileText,
   FileUp,
+  FolderInput,
   History,
   LogOut,
   Menu,
   Moon,
   MoreHorizontal,
   PenLine,
+  Printer,
   Redo2,
   RotateCcw,
   Search,
@@ -51,6 +54,10 @@ interface Props {
   onOpenHistory?: () => void;
   onArchiveScript?: () => void;
   onCreateScript?: () => void;
+  onPrint?: () => void;
+  onMoveScript?: () => void;
+  onCopyScript?: () => void;
+  onExportBackup?: () => void;
   onOpenMenu: () => void;
   onOpenScriptSettings?: () => void;
   onOpenProjectSettings?: () => void;
@@ -77,6 +84,10 @@ export function TopBar({
   onOpenHistory,
   onArchiveScript,
   onCreateScript,
+  onPrint,
+  onMoveScript,
+  onCopyScript,
+  onExportBackup,
   onOpenMenu,
   onOpenScriptSettings,
   onOpenProjectSettings,
@@ -399,6 +410,44 @@ export function TopBar({
                     >
                       导出剧本文本…
                     </MenuItem>
+                    {onPrint ? (
+                      <MenuItem
+                        icon={<Printer size={13} />}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onPrint();
+                        }}
+                      >
+                        打印 / 另存 PDF…
+                      </MenuItem>
+                    ) : null}
+                    {onMoveScript || onCopyScript ? (
+                      <>
+                        <div className="my-1 h-px bg-line" />
+                        {onMoveScript ? (
+                          <MenuItem
+                            icon={<FolderInput size={13} />}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onMoveScript();
+                            }}
+                          >
+                            移动到项目…
+                          </MenuItem>
+                        ) : null}
+                        {onCopyScript ? (
+                          <MenuItem
+                            icon={<Copy size={13} />}
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onCopyScript();
+                            }}
+                          >
+                            创建副本
+                          </MenuItem>
+                        ) : null}
+                      </>
+                    ) : null}
                     {onOpenHistory ? (
                       <MenuItem
                         icon={<History size={13} />}
@@ -412,6 +461,21 @@ export function TopBar({
                     ) : null}
                     <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
                       从磁盘重新载入
+                    </MenuItem>
+                  </>
+                ) : null}
+
+                {onExportBackup ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
+                    <MenuItem
+                      icon={<Download size={13} />}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onExportBackup();
+                      }}
+                    >
+                      导出全库备份…
                     </MenuItem>
                   </>
                 ) : null}
