@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, FilePlus2, Settings2 } from 'lucide-react';
+import { Archive, ArrowUpRight, Download, FilePlus2, Settings2 } from 'lucide-react';
 import { href } from '../lib/hooks';
 import type { ProjectNode, SiteNode } from '../types';
 import { formatDate, pad2, tint } from '../lib/utils';
@@ -10,12 +10,14 @@ export function ProjectView({
   onCreateScript,
   onEdit,
   onArchive,
+  onExport,
 }: {
   project: ProjectNode;
   site: SiteNode;
   onCreateScript: () => void;
   onEdit: () => void;
   onArchive: () => void;
+  onExport: () => void;
 }) {
   const sceneTotal = project.scripts.reduce(
     (sum, script) => sum + (script.stats?.scenes || 0),
@@ -62,6 +64,10 @@ export function ProjectView({
           <IconButton onClick={onArchive} title="移到归档" aria-label="归档项目">
             <Archive size={15} />
           </IconButton>
+          <Button variant="outline" onClick={onExport} title="导出项目（含全部剧本）">
+            <Download size={13} />
+            <span className="hidden sm:inline">导出</span>
+          </Button>
           <Button variant="outline" onClick={onEdit}>
             <Settings2 size={13} />
             项目设置

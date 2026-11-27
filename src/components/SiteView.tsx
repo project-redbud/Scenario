@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, Plus, Settings2 } from 'lucide-react';
+import { Archive, ArrowUpRight, Plus, Settings2, Upload } from 'lucide-react';
 import { href } from '../lib/hooks';
 import { useWorkspace } from '../lib/workspace';
 import type { SiteNode } from '../types';
@@ -8,11 +8,13 @@ import { Button, EmptyHint, IconButton, StatGrid, StatusBadge } from './ui';
 export function SiteView({
   site,
   onCreateProject,
+  onImportProject,
   onEdit,
   onArchive,
 }: {
   site: SiteNode;
   onCreateProject: () => void;
+  onImportProject: () => void;
   onEdit: () => void;
   onArchive: () => void;
 }) {
@@ -59,6 +61,10 @@ export function SiteView({
           <IconButton onClick={onArchive} title="移到归档" aria-label="归档站点">
             <Archive size={15} />
           </IconButton>
+          <Button variant="outline" onClick={onImportProject} title="从项目 JSON 导入">
+            <Upload size={13} />
+            <span className="hidden sm:inline">导入项目</span>
+          </Button>
           <Button variant="outline" onClick={onEdit}>
             <Settings2 size={13} />
             站点设置

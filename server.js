@@ -391,6 +391,39 @@ async function listBackups(scriptId) {
 let libraryCache = null;
 let libraryLoading = null;
 
+/* ---------------- 项目锁：导出 / 导入期间禁止其它写入 ----------------
+ * 单用户本地服务，锁只在内存里；TTL 到期自动释放，避免页面崩溃后永久锁死。
+ */
+const PROJECT_LOCK_TTL = 5 * 60 * 1000;
+const projectLocks = new Map();
+
+function getProjectLock(projectId) {
+  const lock = projectLocks.get(projectId);
+  if (!lock) return null;
+  if (lock.expiresAt <= Date.now()) {
+    projectLocks.delete(projectId);
+    return null;
+  }
+  return lock;
+}
+
+/** 有锁时要求带正确的 x-project-lock 头；带对了就续期 */
+function requireUnlocked(projectId, req) {
+  const lock = getProjectLock(projectId);
+  if (!lock) return;
+  const token = String(req.headers['x-project-lock'] || '');
+  if (token && token === lock.token) {
+    lock.expiresAt = Date.now() + PROJECT_LOCK_TTL;
+    return;
+  }
+  throw new HttpError(
+    423,
+    lock.kind === 'import' ? '项目正在导入，暂时只读' : '项目正在导出，暂时只读',
+  );
+}
+
+const lockKindLabel = (kind) => (kind === 'import' ? '导入' : '导出');
+
 async function getLibrary() {
   if (libraryCache) return libraryCache;
   if (!libraryLoading) {
@@ -957,6 +990,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (!node) throw new HttpError(404, '目标不存在');
 
+      if (kind === 'projects') requireUnlocked(id, req);
+      if (kind === 'scripts' && project) requireUnlocked(project.id, req);
+      if (kind === 'sites' && action === 'archive') {
+        const locked = (site.projects || []).find((item) => getProjectLock(item.id));
+        if (locked) throw new HttpError(423, '站点内有项目正在导出 / 导入，请稍后再试');
+      }
+
       if (action === 'archive') {
         if (!node.archivedAt) node.archivedAt = nowIso();
         if (project) project.updatedAt = nowIso();
@@ -1074,6 +1114,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (req.method === 'PUT') {
+        requireUnlocked(projectId, req);
         const body = await readJsonBody(req);
         const { project, site } = ref;
         if (body.name !== undefined) project.name = cleanName(body.name, project.name);
@@ -1096,6 +1137,74 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    const projectLockMatch = pathname.match(/^\/api\/projects\/([^/]+)\/lock$/);
+    if (projectLockMatch && req.method === 'POST') {
+      const projectId = decodeURIComponent(projectLockMatch[1]);
+      const library = await getLibrary();
+      if (!findProject(library, projectId)) throw new HttpError(404, '项目不存在');
+      const existing = getProjectLock(projectId);
+      if (existing) {
+        throw new HttpError(
+          409,
+          `项目正在${lockKindLabel(existing.kind)}，请稍后再试`,
+        );
+      }
+      const body = await readJsonBody(req);
+      const kind = body.kind === 'import' ? 'import' : 'export';
+      const token = randomBytes(9).toString('hex');
+      const expiresAt = Date.now() + PROJECT_LOCK_TTL;
+      projectLocks.set(projectId, { token, kind, startedAt: Date.now(), expiresAt });
+      sendJson(res, 200, {
+        ok: true,
+        token,
+        kind,
+        expiresAt: new Date(expiresAt).toISOString(),
+      });
+      return;
+    }
+
+    const projectUnlockMatch = pathname.match(/^\/api\/projects\/([^/]+)\/unlock$/);
+    if (projectUnlockMatch && req.method === 'POST') {
+      const projectId = decodeURIComponent(projectUnlockMatch[1]);
+      const body = await readJsonBody(req);
+      const lock = getProjectLock(projectId);
+      if (lock && String(body.token || '') === lock.token) {
+        projectLocks.delete(projectId);
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // 导入项目时逐个写入剧本；项目需先被同一次操作锁定，token 用于放行
+    const scriptImportMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scripts\/import$/);
+    if (scriptImportMatch && req.method === 'POST') {
+      const projectId = decodeURIComponent(scriptImportMatch[1]);
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      if (ref.project.archivedAt || ref.site.archivedAt) {
+        throw new HttpError(409, '项目已归档，无法导入');
+      }
+      requireUnlocked(projectId, req);
+
+      const body = await readJsonBody(req);
+      const payload = body.script;
+      if (!payload || !Array.isArray(payload.scenes)) {
+        throw new HttpError(400, '剧本内容不合法');
+      }
+      const source = migrateScript(payload);
+      const script = cloneScript(source, asText(source.meta?.title, 80) || undefined);
+      const scriptId = newId('scr_');
+      await atomicWrite(scriptFile(scriptId), script);
+      const entry = scriptEntry(scriptId, script);
+      ref.project.scripts.push(entry);
+      ref.project.updatedAt = script.meta.updatedAt;
+      ref.site.updatedAt = script.meta.updatedAt;
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, entry });
+      return;
+    }
+
     const scriptCreateMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scripts$/);
     if (scriptCreateMatch && req.method === 'POST') {
       const projectId = decodeURIComponent(scriptCreateMatch[1]);
@@ -1105,6 +1214,7 @@ const server = http.createServer(async (req, res) => {
       if (ref.project.archivedAt || ref.site.archivedAt) {
         throw new HttpError(409, '项目已归档，无法新增剧本');
       }
+      requireUnlocked(projectId, req);
       const body = await readJsonBody(req);
       const script = buildBlankScript(body);
       const scriptId = newId('scr_');
@@ -1159,6 +1269,7 @@ const server = http.createServer(async (req, res) => {
       if (!ref) throw new HttpError(404, '剧本不存在');
       if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
 
+      requireUnlocked(ref.project.id, req);
       const full = backupFilePath(scriptId, file);
       let parsed;
       try {
@@ -1227,6 +1338,9 @@ const server = http.createServer(async (req, res) => {
         throw new HttpError(400, '剧本已经在这个项目里');
       }
 
+      requireUnlocked(ref.project.id, req);
+      requireUnlocked(target.project.id, req);
+
       ref.project.scripts = (ref.project.scripts || []).filter((item) => item.id !== scriptId);
       target.project.scripts.unshift(ref.entry);
       const stamp = nowIso();
@@ -1259,6 +1373,7 @@ const server = http.createServer(async (req, res) => {
       if (target.project.archivedAt || target.site.archivedAt) {
         throw new HttpError(409, '目标项目已归档，无法复制到此处');
       }
+      requireUnlocked(target.project.id, req);
 
       const source = await readScriptFile(sourceId);
       const script = cloneScript(source, asText(body.title, 80).trim());
@@ -1286,6 +1401,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (req.method === 'PUT') {
+        requireUnlocked(ref.project.id, req);
         const body = await readJsonBody(req);
         const baseUpdatedAt = asText(body.baseUpdatedAt, 64).trim();
         if (body.force !== true && baseUpdatedAt) {

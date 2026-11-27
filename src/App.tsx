@@ -27,6 +27,8 @@ import { MoveScriptDialog } from './components/MoveScriptDialog';
 import { Overview } from './components/Overview';
 import { PrintView } from './components/PrintView';
 import { ProjectDialog } from './components/ProjectDialog';
+import { ProjectExportDialog } from './components/ProjectExportDialog';
+import { ProjectImportDialog } from './components/ProjectImportDialog';
 import { ProjectView } from './components/ProjectView';
 import { Rail } from './components/Rail';
 import { SceneView } from './components/SceneView';
@@ -253,6 +255,8 @@ function Shell({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [exportProjectOpen, setExportProjectOpen] = useState(false);
+  const [importProjectOpen, setImportProjectOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -325,6 +329,13 @@ function Shell({
     setMoveOpen(false);
     await refresh();
     toast(`已移动到「${projectName}」`);
+  };
+
+  const handleProjectImported = async (projectId: string) => {
+    setImportProjectOpen(false);
+    await refresh();
+    toast('项目已导入');
+    navigate(href.project(projectId));
   };
 
   const handleCopy = async () => {
@@ -530,6 +541,7 @@ function Shell({
               <SiteView
                 site={siteNode}
                 onCreateProject={() => setProjectDialog({ open: true, project: null })}
+                onImportProject={() => setImportProjectOpen(true)}
                 onEdit={() => setSiteDialog({ open: true, site: siteNode })}
                 onArchive={askArchiveSite}
               />
@@ -546,6 +558,7 @@ function Shell({
                 onCreateScript={openCreateScript}
                 onEdit={() => setProjectDialog({ open: true, project: projectNode })}
                 onArchive={askArchiveProject}
+                onExport={() => setExportProjectOpen(true)}
               />
             ) : (
               <NotFound label="项目" />
@@ -607,6 +620,24 @@ function Shell({
           currentProjectId={createProjectId}
           onClose={() => setMoveOpen(false)}
           onMoved={(projectName) => void handleMoved(projectName)}
+        />
+      ) : null}
+
+      {projectNode ? (
+        <ProjectExportDialog
+          open={exportProjectOpen}
+          project={projectNode}
+          onClose={() => setExportProjectOpen(false)}
+        />
+      ) : null}
+
+      {siteNode ? (
+        <ProjectImportDialog
+          open={importProjectOpen}
+          siteId={siteNode.id}
+          siteName={siteNode.name}
+          onClose={() => setImportProjectOpen(false)}
+          onImported={(projectId) => void handleProjectImported(projectId)}
         />
       ) : null}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

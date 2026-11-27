@@ -325,6 +325,56 @@ export async function fetchBackupBundle(): Promise<Blob> {
   return response.blob();
 }
 
+/* ---------------- 项目导出 / 导入 ---------------- */
+
+export interface ProjectLock {
+  token: string;
+  kind: 'export' | 'import';
+  expiresAt: string;
+}
+
+export async function lockProject(
+  projectId: string,
+  kind: 'export' | 'import',
+): Promise<ProjectLock> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/lock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind }),
+  });
+  const data = await parseJson<{ token: string; kind: 'export' | 'import'; expiresAt: string }>(
+    response,
+  );
+  return { token: data.token, kind: data.kind, expiresAt: data.expiresAt };
+}
+
+export async function unlockProject(projectId: string, token: string): Promise<void> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/unlock`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  await parseJson<{ ok: boolean }>(response);
+}
+
+/** 把一部剧本写进已锁定的项目（导入项目时逐个调用，便于显示进度） */
+export async function importScriptIntoProject(
+  projectId: string,
+  script: Script,
+  token: string,
+): Promise<ScriptSummary> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/scripts/import`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-project-lock': token },
+      body: JSON.stringify({ script }),
+    },
+  );
+  const data = await parseJson<{ ok: boolean; entry: ScriptSummary }>(response);
+  return data.entry;
+}
+
 export async function fetchSample(): Promise<string> {
   const response = await fetch('/api/sample');
   if (response.status === 401) notifyUnauthorized();
