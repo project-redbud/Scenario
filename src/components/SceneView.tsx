@@ -307,6 +307,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                     ['action', '动作'],
                     ['narration', '旁白'],
                     ['stage', '场景'],
+                    ['audio', '音频'],
                   ] as const
                 ).map(([type, label]) => (
                   <button

@@ -12,6 +12,7 @@
  *   凌霜（从阴影中现身，一挥手）：    -> 台词；括号内为动作/心理括注；无正文即"纯动作台词"
  *   【显示：黑衣人的声音】夜阑（冷笑）：…… -> 为该行指定场景称呼（防剧透模式下替代真名）
  *   （旁白，低沉）：……              -> 旁白 / 画外音
+ *   [音频] 雨夜主题（淡入 2s）        -> 音频提示行，可在后面用 → 接音频地址
  *   其他段落                        -> 动作 / 心理 / 环境描写
  *
  * 没有显式 `---` 时，按"台词后接动作断句"的规则自动切分镜。
@@ -37,6 +38,10 @@ const HEADING_RE = /^(#{1,4})\s+(.+)$/;
 const BREAK_RE = /^(?:[-*=_—]{3,})\s*(.*)$/;
 /** 单行前缀：【显示：黑衣人的声音】夜阑（冷笑）：…… */
 const ALIAS_RE = /^【(?:显示|代称|别名)\s*[:：]\s*([^】]+)】\s*/;
+/** 音频提示行：[音频] 雨夜主题（淡入 2s） → /api/audio/xxx.mp3 */
+const AUDIO_RE = /^[[【]\s*音频\s*[\]】]\s*(.*)$/;
+const AUDIO_SRC_RE = /\s*(?:→|->)\s*(\S+)\s*$/;
+const AUDIO_SRC_LIKE = /^(https?:\/\/|\/api\/audio\/|\/|\.\.?\/)/i;
 
 const pad2 = (n) => String(n).padStart(2, '0');
 
@@ -221,6 +226,32 @@ export function parseScript(text, options = {}) {
     lineCounts.set(line.type, (lineCounts.get(line.type) || 0) + 1);
   }
 
+  /** [音频] 雨夜主题（淡入 2s） → /api/audio/xxx.mp3 */
+  function handleAudio(raw) {
+    let body = String(raw || '').trim();
+    let src = '';
+    const srcMatch = body.match(AUDIO_SRC_RE);
+    if (srcMatch && AUDIO_SRC_LIKE.test(srcMatch[1])) {
+      src = srcMatch[1];
+      body = body.slice(0, srcMatch.index).trim();
+    }
+    let cue = '';
+    const note = body.match(/^(.*?)[（(]([^（）()]*)[）)]\s*$/);
+    if (note) {
+      body = note[1].trim();
+      cue = note[2].trim();
+    }
+    pushLine({
+      id: nextLineId('l'),
+      type: 'audio',
+      speaker: '',
+      display: '',
+      cue,
+      text: body,
+      ...(src ? { src } : {}),
+    });
+  }
+
   function handleParagraph(raw, display = '') {
     const text = raw.trim();
     if (!text) return;
@@ -312,7 +343,13 @@ export function parseScript(text, options = {}) {
       if (!line) continue;
     }
 
-    let m = line.match(HEADING_RE);
+    let m = line.match(AUDIO_RE);
+    if (m) {
+      handleAudio(m[1]);
+      continue;
+    }
+
+    m = line.match(HEADING_RE);
     if (m) {
       startScene(m[2]);
       continue;
@@ -455,6 +492,10 @@ export function serializeScript(script) {
         } else if (line.type === 'narration') {
           const head = line.speaker || '旁白';
           out.push(`${alias}（${head}${line.cue ? `，${line.cue}` : ''}）：${line.text || ''}`);
+        } else if (line.type === 'audio') {
+          const note = line.cue ? `（${line.cue}）` : '';
+          const src = line.src ? ` → ${line.src}` : '';
+          out.push(`[音频] ${line.text || ''}${note}${src}`.trimEnd());
         } else {
           out.push(line.text || '');
         }

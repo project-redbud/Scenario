@@ -1,9 +1,143 @@
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { ArrowDown, ArrowUp, Pause, Play, Trash2, Upload, X } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import type { Character, LineType, ScriptLine } from '../types';
+import { uploadAudio } from '../lib/api';
 import { useStore } from '../lib/store';
 import { aliasColor, aliasOf, cn, pad2, primaryRole, tint } from '../lib/utils';
 import { AutoTextarea, IconButton, TypeSwitch } from './ui';
+
+/** 同一时间只让一条音频在播 */
+let activeAudio: HTMLAudioElement | null = null;
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function AudioCueLine({ line, id }: { line: ScriptLine; id: string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const element = audioRef.current;
+    return () => {
+      element?.pause();
+      if (activeAudio === element) activeAudio = null;
+    };
+  }, []);
+
+  const toggle = async () => {
+    const element = audioRef.current;
+    if (!element || !line.src) return;
+    if (element.paused) {
+      if (activeAudio && activeAudio !== element) activeAudio.pause();
+      activeAudio = element;
+      try {
+        await element.play();
+      } catch {
+        setFailed(true);
+      }
+    } else {
+      element.pause();
+    }
+  };
+
+  const seek = (event: MouseEvent<HTMLDivElement>) => {
+    const element = audioRef.current;
+    if (!element || !Number.isFinite(element.duration) || element.duration <= 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    element.currentTime = ratio * element.duration;
+    setCurrent(element.currentTime);
+  };
+
+  const progress = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+
+  return (
+    <>
+      <p className="hidden text-[12px] leading-[1.9] text-ink-2 print:block">
+        ♪ {line.text || '音频'}
+        {line.cue ? `（${line.cue}）` : ''}
+      </p>
+      <div
+        id={id}
+        className="scroll-mt-28 rounded-xl border border-line bg-surface-2/50 px-4 py-3 print:hidden"
+      >
+      {line.src ? (
+        <audio
+          ref={audioRef}
+          src={line.src}
+          preload="metadata"
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => {
+            setPlaying(false);
+            setCurrent(0);
+          }}
+          onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
+          onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
+          onError={() => setFailed(true)}
+        />
+      ) : null}
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void toggle()}
+          disabled={!line.src}
+          title={line.src ? (playing ? '暂停' : '播放') : '还没有绑定音频'}
+          aria-label={playing ? '暂停音频' : '播放音频'}
+          className={cn(
+            'grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
+            line.src
+              ? 'border-accent/40 bg-accent-soft text-accent hover:bg-accent/15'
+              : 'cursor-not-allowed border-line bg-surface text-ink-4',
+          )}
+        >
+          {playing ? <Pause size={13} /> : <Play size={13} />}
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="text-[12.5px] font-medium text-ink">{line.text || '未命名音频'}</span>
+            {line.cue ? <span className="text-[10.5px] text-ink-3">{line.cue}</span> : null}
+            {failed ? <span className="text-[10px] text-danger">无法播放</span> : null}
+          </div>
+
+          {line.src ? (
+            <div className="mt-1.5 flex items-center gap-2">
+              <div
+                className="h-[3px] flex-1 cursor-pointer rounded-full bg-ink/10"
+                onClick={seek}
+                role="presentation"
+                title="点击跳转"
+              >
+                <div
+                  className="h-full rounded-full bg-accent transition-[width] duration-150"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <span className="shrink-0 font-mono text-[9px] text-ink-4">
+                {formatTime(current)} / {formatTime(duration)}
+              </span>
+            </div>
+          ) : (
+            <div className="mt-0.5 text-[10.5px] text-ink-4">
+              未绑定音频 · 在编辑模式下可上传或填地址
+            </div>
+          )}
+        </div>
+
+        <span className="shrink-0 font-mono text-[8.5px] tracking-[0.2em] text-ink-4">AUDIO</span>
+      </div>
+      </div>
+    </>
+  );
+}
 
 export function LineView({
   line,
@@ -20,6 +154,10 @@ export function LineView({
   const shown = masked ? alias : line.speaker;
   const color = masked ? aliasColor(alias) : character?.color || '#7d7668';
   const role = masked ? '' : primaryRole(character);
+
+  if (line.type === 'audio') {
+    return <AudioCueLine line={line} id={id} />;
+  }
 
   if (line.type === 'stage') {
     if (!line.text.trim()) return null;
@@ -133,10 +271,26 @@ export function LineEditor({
   cast: string[];
 }) {
   const { script, actions } = useStore();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   if (!script) return null;
 
   const patch = (value: Partial<ScriptLine>) =>
     actions.patchLine(sceneId, beatId, line.id, value);
+
+  const onAudioFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setUploadError('');
+    try {
+      const { url } = await uploadAudio(file);
+      patch({ src: url });
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : '上传失败');
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const speakers = Array.from(
     new Set(
@@ -256,33 +410,95 @@ export function LineEditor({
         </div>
       </div>
 
-      {line.type === 'dialogue' || line.type === 'narration' ? (
-        <AutoTextarea
-          className="field mt-1.5 !bg-surface-2/60 !text-[11.5px] !leading-[1.8]"
-          rows={1}
-          minHeight={30}
-          value={line.cue}
-          onChange={(event) => patch({ cue: event.target.value })}
-          placeholder="括注：动作 / 心理 / 语气（可留空，会随台词同步呈现）"
-        />
-      ) : null}
+      {line.type === 'audio' ? (
+        <div className="mt-1.5 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              className="field !w-[190px] !py-1 !text-[12px]"
+              value={line.text}
+              onChange={(event) => patch({ text: event.target.value })}
+              placeholder="音频名称，如「雨夜主题」"
+              aria-label="音频名称"
+            />
+            <input
+              className="field min-w-[150px] flex-1 !py-1 !font-mono !text-[10.5px]"
+              value={line.src || ''}
+              onChange={(event) => patch({ src: event.target.value })}
+              placeholder="音频地址：/api/audio/… 或 https://…"
+              aria-label="音频地址"
+            />
+            <label
+              className={cn(
+                'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[10.5px] text-ink-3 transition-colors hover:border-accent/40 hover:text-accent',
+                uploading && 'cursor-wait opacity-60',
+              )}
+            >
+              <Upload size={10} />
+              {uploading ? '上传中…' : '上传'}
+              <input
+                type="file"
+                accept="audio/*"
+                className="hidden"
+                disabled={uploading}
+                onChange={(event) => void onAudioFile(event.target.files?.[0])}
+              />
+            </label>
+            {line.src ? (
+              <IconButton
+                className="!h-6 !w-6"
+                onClick={() => patch({ src: '' })}
+                title="清除音频"
+              >
+                <X size={12} />
+              </IconButton>
+            ) : null}
+          </div>
+          <input
+            className="field !py-1 !text-[11.5px]"
+            value={line.cue}
+            onChange={(event) => patch({ cue: event.target.value })}
+            placeholder="备注：淡入 2s / 循环 / 停"
+            aria-label="音频备注"
+          />
+          {uploadError ? (
+            <p className="text-[10.5px] text-danger">{uploadError}</p>
+          ) : (
+            <p className="text-[9.5px] text-ink-4">
+              支持 mp3 / wav / ogg / m4a / webm / flac，单个文件上限 30 MB；上传后保存在本机 data/audio。
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          {line.type === 'dialogue' || line.type === 'narration' ? (
+            <AutoTextarea
+              className="field mt-1.5 !bg-surface-2/60 !text-[11.5px] !leading-[1.8]"
+              rows={1}
+              minHeight={30}
+              value={line.cue}
+              onChange={(event) => patch({ cue: event.target.value })}
+              placeholder="括注：动作 / 心理 / 语气（可留空，会随台词同步呈现）"
+            />
+          ) : null}
 
-      <AutoTextarea
-        className="field mt-1.5 !text-[13px] !leading-[1.85]"
-        rows={1}
-        minHeight={40}
-        value={line.text}
-        onChange={(event) => patch({ text: event.target.value })}
-        placeholder={
-          line.type === 'dialogue'
-            ? '台词正文。若动作已写进括注，这里可以留空。'
-            : line.type === 'narration'
-              ? '旁白 / 画外音内容……'
-              : line.type === 'stage'
-                ? '开场环境、光线、氛围……'
-                : '动作、心理或环境描写……'
-        }
-      />
+          <AutoTextarea
+            className="field mt-1.5 !text-[13px] !leading-[1.85]"
+            rows={1}
+            minHeight={40}
+            value={line.text}
+            onChange={(event) => patch({ text: event.target.value })}
+            placeholder={
+              line.type === 'dialogue'
+                ? '台词正文。若动作已写进括注，这里可以留空。'
+                : line.type === 'narration'
+                  ? '旁白 / 画外音内容……'
+                  : line.type === 'stage'
+                    ? '开场环境、光线、氛围……'
+                    : '动作、心理或环境描写……'
+            }
+          />
+        </>
+      )}
     </div>
   );
 }

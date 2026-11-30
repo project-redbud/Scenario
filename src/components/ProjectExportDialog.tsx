@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, Lock } from 'lucide-react';
+import { Check, Download, Lock, Music2 } from 'lucide-react';
 import { fetchScript, lockProject, unlockProject } from '../lib/api';
 import type { ProjectNode, Script } from '../types';
 import { downloadFile } from '../lib/utils';
@@ -29,6 +29,7 @@ export function ProjectExportDialog({
   const [current, setCurrent] = useState('');
   const [error, setError] = useState('');
   const [cancelled, setCancelled] = useState(false);
+  const [localAudio, setLocalAudio] = useState(0);
   const tokenRef = useRef('');
   const cancelRef = useRef(false);
   const total = project?.scripts.length ?? 0;
@@ -44,6 +45,7 @@ export function ProjectExportDialog({
     setCurrent('');
     setError('');
     setCancelled(false);
+    setLocalAudio(0);
 
     const release = async () => {
       const token = tokenRef.current;
@@ -69,6 +71,26 @@ export function ProjectExportDialog({
         }
 
         if (cancelRef.current) throw new Error('cancelled');
+        setLocalAudio(
+          scripts.reduce(
+            (total, script) =>
+              total +
+              (script.scenes || []).reduce(
+                (sceneTotal, scene) =>
+                  sceneTotal +
+                  (scene.beats || []).reduce(
+                    (beatTotal, beat) =>
+                      beatTotal +
+                      (beat.lines || []).filter(
+                        (line) => line.type === 'audio' && (line.src || '').startsWith('/api/audio/'),
+                      ).length,
+                    0,
+                  ),
+                0,
+              ),
+            0,
+          ),
+        );
         setPhase('packing');
         const bundle = {
           format: 'scenario-project',
@@ -164,6 +186,13 @@ export function ProjectExportDialog({
         {phase === 'done' && !cancelled ? (
           <p className="mt-3 rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-[11px] leading-relaxed text-ink-3">
             文件已生成，浏览器应开始下载。项目锁已释放，可以继续编辑。
+          </p>
+        ) : null}
+
+        {localAudio > 0 ? (
+          <p className="mt-2 flex items-start gap-2 rounded-lg border border-[#d97706]/30 bg-[#d97706]/[0.06] px-3 py-2 text-[10.5px] leading-relaxed text-ink-3">
+            <Music2 size={12} className="mt-0.5 shrink-0 text-[#b45309] dark:text-[#f0b357]" />
+            项目里有 {localAudio} 个本机音频，文件本身不在 JSON 里；迁移时请把 data/audio 一并拷走。
           </p>
         ) : null}
 

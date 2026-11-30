@@ -358,8 +358,7 @@ export async function unlockProject(projectId: string, token: string): Promise<v
 }
 
 /** 把一部剧本写进已锁定的项目（导入项目时逐个调用，便于显示进度） */
-export async function importScriptIntoProject(
-  projectId: string,
+export async function importScriptIntoProject(  projectId: string,
   script: Script,
   token: string,
 ): Promise<ScriptSummary> {
@@ -380,4 +379,20 @@ export async function fetchSample(): Promise<string> {
   if (response.status === 401) notifyUnauthorized();
   if (!response.ok) throw new ApiError(await readError(response), response.status);
   return response.text();
+}
+
+/* ---------------- 音频 ---------------- */
+
+/** 直接把文件放进请求体上传（不走 multipart），返回可播放的地址 */
+export async function uploadAudio(file: File): Promise<{ url: string; size: number }> {
+  const response = await fetch('/api/audio', {
+    method: 'POST',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      'x-filename': encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  const data = await parseJson<{ ok: boolean; url: string; size: number }>(response);
+  return { url: data.url, size: data.size };
 }

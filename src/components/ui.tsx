@@ -281,7 +281,7 @@ export function TypeSwitch({
   className,
 }: {
   value: string;
-  onChange: (value: 'dialogue' | 'action' | 'narration' | 'stage') => void;
+  onChange: (value: 'dialogue' | 'action' | 'narration' | 'stage' | 'audio') => void;
   className?: string;
 }) {
   const options = [
@@ -289,6 +289,7 @@ export function TypeSwitch({
     { value: 'action', label: '动作' },
     { value: 'narration', label: '旁白' },
     { value: 'stage', label: '场景' },
+    { value: 'audio', label: '音频' },
   ] as const;
   return (
     <div className={cn('flex items-center rounded-lg border border-line bg-surface-2 p-0.5', className)}>

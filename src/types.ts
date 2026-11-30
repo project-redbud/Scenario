@@ -1,4 +1,4 @@
-export type LineType = 'stage' | 'action' | 'dialogue' | 'narration';
+export type LineType = 'stage' | 'action' | 'dialogue' | 'narration' | 'audio';
 
 export interface ScriptLine {
   id: string;
@@ -8,6 +8,8 @@ export interface ScriptLine {
   display: string;
   cue: string;
   text: string;
+  /** 音频行：音频地址（/api/audio/xxx 或外链）；留空表示只写提示、不绑定文件 */
+  src?: string;
 }
 
 export interface Beat {

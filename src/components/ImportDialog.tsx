@@ -15,6 +15,7 @@ const FORMAT_EXAMPLE = `## 天象楼·顶层天台（黄昏）
 人物：凌霜（冰系主角）、夜阑（双面反派｜暗处的男人：初次交手时的代称）
 
 --- 对峙
+[音频] 雨夜主题（淡入 2s）
 天台狂风呼啸，锈蚀护栏被风吹得微微震颤。
 凌霜（从阴影中现身，一挥手，冰链破空）： 
 【显示：暗处的男人】夜阑（冷笑，暗影之刺斩断冰链）：不自量力。`;
@@ -188,7 +189,8 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
             支持 <span className="font-mono">## 场景</span>、
             <span className="font-mono">--- 分镜</span>、
             <span className="font-mono">人物：A（身份）</span>、
-            <span className="font-mono">A（括注）：台词</span>；没有分镜标记时按台词/动作自动切分。
+            <span className="font-mono">A（括注）：台词</span>、
+            <span className="font-mono">[音频] 名称</span>；没有分镜标记时按台词/动作自动切分。
           </div>
         </div>
 

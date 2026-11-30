@@ -10,6 +10,7 @@ import http from 'node:http';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { CHARACTER_COLORS, serializeScript } from './shared/parser.js';
 
@@ -20,12 +21,38 @@ const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
 const SCRIPTS_DIR = path.join(DATA_DIR, 'scripts');
 const LEGACY_SCRIPT_FILE = path.join(DATA_DIR, 'script.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const AUDIO_DIR = path.join(DATA_DIR, 'audio');
 const SAMPLE_FILE = path.join(ROOT, 'scripts', 'sample-script.txt');
 const KEY_FILE = path.join(DATA_DIR, '.access-key');
 const SECRET_FILE = path.join(DATA_DIR, '.auth-secret');
 const PORT = Number(process.env.PORT || 5175);
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY = 8 * 1024 * 1024;
+const AUDIO_MAX = 30 * 1024 * 1024;
+const AUDIO_MIME = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  webm: 'audio/webm',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+};
+const AUDIO_EXT = {
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/ogg': 'ogg',
+  'audio/webm': 'webm',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
+  'audio/x-flac': 'flac',
+};
 const MAX_BACKUPS = 20;
 const COOKIE_NAME = 'scenario_session';
 const SESSION_TTL = 7 * 24 * 60 * 60;
@@ -536,6 +563,24 @@ async function readJsonBody(req) {
   }
 }
 
+/** 直接读原始二进制（音频上传用），超过上限立即中断 */
+async function readBinaryBody(req, limit) {
+  const declared = Number(req.headers['content-length'] || 0);
+  if (declared && declared > limit) {
+    throw new HttpError(413, `文件过大，上限 ${Math.round(limit / 1024 / 1024)} MB`);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) {
+      throw new HttpError(413, `文件过大，上限 ${Math.round(limit / 1024 / 1024)} MB`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function buildBlankScript(input = {}) {
   const meta = input.meta && typeof input.meta === 'object' ? input.meta : input;
   const scene = input.scene && typeof input.scene === 'object' ? input.scene : {};
@@ -644,9 +689,10 @@ function normalizeScript(input) {
       id: asText(beat?.id, 64) || newId('b'),
       title: asText(beat?.title, 120),
       lines: (Array.isArray(beat?.lines) ? beat.lines : []).map((line) => {
-        const type = ['stage', 'action', 'dialogue', 'narration'].includes(line?.type)
+        const type = ['stage', 'action', 'dialogue', 'narration', 'audio'].includes(line?.type)
           ? line.type
           : 'action';
+        const src = asText(line?.src, 600).trim();
         return {
           id: asText(line?.id, 64) || newId('l'),
           type,
@@ -654,6 +700,7 @@ function normalizeScript(input) {
           display: asText(line?.display, 60),
           cue: asText(line?.cue, 2000),
           text: asText(line?.text, 8000),
+          ...(src ? { src } : {}),
         };
       }),
     }));
@@ -846,6 +893,98 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith('/api/') && !isAuthorized(req)) {
       throw new HttpError(401, '未授权：请先输入访问密钥');
+    }
+
+    // 音频上传：请求体就是文件本身（不发 multipart），按 content-type / 文件名判断格式
+    if (pathname === '/api/audio' && req.method === 'POST') {
+      const type = String(req.headers['content-type'] || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      let ext = AUDIO_EXT[type] || '';
+      if (!ext) {
+        const name = String(req.headers['x-filename'] || '');
+        const match = name.match(/\.([a-z0-9]{2,5})$/i);
+        if (match && AUDIO_MIME[match[1].toLowerCase()]) ext = match[1].toLowerCase();
+      }
+      if (!ext) {
+        throw new HttpError(415, '不支持的音频格式（支持 mp3 / wav / ogg / m4a / webm / flac）');
+      }
+      const buffer = await readBinaryBody(req, AUDIO_MAX);
+      if (!buffer.length) throw new HttpError(400, '音频内容为空');
+      await fs.mkdir(AUDIO_DIR, { recursive: true });
+      const file = `${newId('a_')}.${ext}`;
+      await fs.writeFile(path.join(AUDIO_DIR, file), buffer);
+      sendJson(res, 200, {
+        ok: true,
+        url: `/api/audio/${file}`,
+        size: buffer.length,
+        type: AUDIO_MIME[ext],
+      });
+      return;
+    }
+
+    const audioMatch = pathname.match(/^\/api\/audio\/([^/]+)$/);
+    if (audioMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+      const file = decodeURIComponent(audioMatch[1]);
+      if (!/^[A-Za-z0-9_.-]+$/.test(file)) throw new HttpError(400, '文件名不合法');
+      const full = path.join(AUDIO_DIR, file);
+      let stat;
+      try {
+        stat = await fs.stat(full);
+      } catch {
+        throw new HttpError(404, '音频不存在');
+      }
+      const ext = (file.split('.').pop() || '').toLowerCase();
+      const mime = AUDIO_MIME[ext] || 'application/octet-stream';
+      const total = stat.size;
+      const range = String(req.headers.range || '');
+
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (!match) {
+          res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+          res.end();
+          return;
+        }
+        let start = match[1] ? Number(match[1]) : 0;
+        let end = match[2] ? Number(match[2]) : total - 1;
+        if (!match[1] && match[2]) {
+          start = Math.max(0, total - Number(match[2]));
+          end = total - 1;
+        }
+        if (start >= total || end >= total || start > end) {
+          res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+          res.end();
+          return;
+        }
+        res.writeHead(206, {
+          'Content-Type': mime,
+          'Content-Length': end - start + 1,
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'private, max-age=3600',
+        });
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
+        }
+        await pipeline(createReadStream(full, { start, end }), res);
+        return;
+      }
+
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Length': total,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'private, max-age=3600',
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      await pipeline(createReadStream(full), res);
+      return;
     }
 
     if (pathname === '/api/tree' && req.method === 'GET') {

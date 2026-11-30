@@ -23,6 +23,7 @@ const TYPE_LABEL: Record<LineType, string> = {
   action: '动作',
   narration: '旁白',
   stage: '场景',
+  audio: '音频',
 };
 
 const CHANGE_STYLE: Record<Exclude<ChangeKind, 'same'>, { label: string; className: string }> = {
@@ -140,6 +141,11 @@ function DiffLine({ item }: { item: LineDiff }) {
             {item.fields.includes('display') ? (
               <span className="text-[10.5px] text-ink-4">
                 显示为：<span className="line-through">{prev.display || '—'}</span> → {next.display || '—'}
+              </span>
+            ) : null}
+            {item.fields.includes('src') ? (
+              <span className="text-[10.5px] text-ink-4">
+                音频：<span className="line-through">{prev.src || '未绑定'}</span> → {next.src || '未绑定'}
               </span>
             ) : null}
           </div>
