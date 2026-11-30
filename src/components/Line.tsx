@@ -16,23 +16,61 @@ function formatTime(seconds: number): string {
 }
 
 function AudioCueLine({ line, id }: { line: ScriptLine; id: string }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const elementRef = useRef<HTMLAudioElement | null>(null);
+  const loadedRef = useRef('');
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
   const [failed, setFailed] = useState(false);
 
+  /** 只有第一次点播放时才创建 audio 元素，页面打开不会预载任何音频 */
+  const ensureElement = () => {
+    if (elementRef.current) return elementRef.current;
+    const element = new Audio();
+    element.preload = 'metadata';
+    element.addEventListener('play', () => setPlaying(true));
+    element.addEventListener('pause', () => setPlaying(false));
+    element.addEventListener('ended', () => {
+      setPlaying(false);
+      setCurrent(0);
+    });
+    element.addEventListener('timeupdate', () => setCurrent(element.currentTime));
+    element.addEventListener('loadedmetadata', () => setDuration(element.duration));
+    element.addEventListener('error', () => setFailed(true));
+    elementRef.current = element;
+    return element;
+  };
+
+  const release = () => {
+    const element = elementRef.current;
+    if (!element) return;
+    element.pause();
+    element.removeAttribute('src');
+    element.load();
+    if (activeAudio === element) activeAudio = null;
+    loadedRef.current = '';
+  };
+
+  useEffect(() => release, []);
+
+  // 编辑时换了地址：释放旧资源，下次播放重新加载
   useEffect(() => {
-    const element = audioRef.current;
-    return () => {
-      element?.pause();
-      if (activeAudio === element) activeAudio = null;
-    };
-  }, []);
+    if (loadedRef.current && loadedRef.current !== line.src) {
+      release();
+      setPlaying(false);
+      setCurrent(0);
+      setDuration(0);
+      setFailed(false);
+    }
+  }, [line.src]);
 
   const toggle = async () => {
-    const element = audioRef.current;
-    if (!element || !line.src) return;
+    if (!line.src) return;
+    const element = ensureElement();
+    if (!loadedRef.current) {
+      element.src = line.src;
+      loadedRef.current = line.src;
+    }
     if (element.paused) {
       if (activeAudio && activeAudio !== element) activeAudio.pause();
       activeAudio = element;
@@ -47,7 +85,7 @@ function AudioCueLine({ line, id }: { line: ScriptLine; id: string }) {
   };
 
   const seek = (event: MouseEvent<HTMLDivElement>) => {
-    const element = audioRef.current;
+    const element = elementRef.current;
     if (!element || !Number.isFinite(element.duration) || element.duration <= 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
@@ -67,73 +105,56 @@ function AudioCueLine({ line, id }: { line: ScriptLine; id: string }) {
         id={id}
         className="scroll-mt-28 rounded-xl border border-line bg-surface-2/50 px-4 py-3 print:hidden"
       >
-      {line.src ? (
-        <audio
-          ref={audioRef}
-          src={line.src}
-          preload="metadata"
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => {
-            setPlaying(false);
-            setCurrent(0);
-          }}
-          onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
-          onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
-          onError={() => setFailed(true)}
-        />
-      ) : null}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void toggle()}
+            disabled={!line.src}
+            title={line.src ? (playing ? '暂停' : '播放') : '还没有绑定音频'}
+            aria-label={playing ? '暂停音频' : '播放音频'}
+            className={cn(
+              'grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
+              line.src
+                ? 'border-accent/40 bg-accent-soft text-accent hover:bg-accent/15'
+                : 'cursor-not-allowed border-line bg-surface text-ink-4',
+            )}
+          >
+            {playing ? <Pause size={13} /> : <Play size={13} />}
+          </button>
 
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void toggle()}
-          disabled={!line.src}
-          title={line.src ? (playing ? '暂停' : '播放') : '还没有绑定音频'}
-          aria-label={playing ? '暂停音频' : '播放音频'}
-          className={cn(
-            'grid h-8 w-8 shrink-0 place-items-center rounded-full border transition-colors',
-            line.src
-              ? 'border-accent/40 bg-accent-soft text-accent hover:bg-accent/15'
-              : 'cursor-not-allowed border-line bg-surface text-ink-4',
-          )}
-        >
-          {playing ? <Pause size={13} /> : <Play size={13} />}
-        </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="text-[12.5px] font-medium text-ink">{line.text || '未命名音频'}</span>
+              {line.cue ? <span className="text-[10.5px] text-ink-3">{line.cue}</span> : null}
+              {failed ? <span className="text-[10px] text-danger">无法播放</span> : null}
+            </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="text-[12.5px] font-medium text-ink">{line.text || '未命名音频'}</span>
-            {line.cue ? <span className="text-[10.5px] text-ink-3">{line.cue}</span> : null}
-            {failed ? <span className="text-[10px] text-danger">无法播放</span> : null}
+            {line.src ? (
+              <div className="mt-1.5 flex items-center gap-2">
+                <div
+                  className="h-[3px] flex-1 cursor-pointer rounded-full bg-ink/10"
+                  onClick={seek}
+                  role="presentation"
+                  title="点击跳转"
+                >
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-150"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+                <span className="shrink-0 font-mono text-[9px] text-ink-4">
+                  {duration > 0 ? `${formatTime(current)} / ${formatTime(duration)}` : '--:--'}
+                </span>
+              </div>
+            ) : (
+              <div className="mt-0.5 text-[10.5px] text-ink-4">
+                未绑定音频 · 在编辑模式下可上传或填地址
+              </div>
+            )}
           </div>
 
-          {line.src ? (
-            <div className="mt-1.5 flex items-center gap-2">
-              <div
-                className="h-[3px] flex-1 cursor-pointer rounded-full bg-ink/10"
-                onClick={seek}
-                role="presentation"
-                title="点击跳转"
-              >
-                <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-150"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-              <span className="shrink-0 font-mono text-[9px] text-ink-4">
-                {formatTime(current)} / {formatTime(duration)}
-              </span>
-            </div>
-          ) : (
-            <div className="mt-0.5 text-[10.5px] text-ink-4">
-              未绑定音频 · 在编辑模式下可上传或填地址
-            </div>
-          )}
+          <span className="shrink-0 font-mono text-[8.5px] tracking-[0.2em] text-ink-4">AUDIO</span>
         </div>
-
-        <span className="shrink-0 font-mono text-[8.5px] tracking-[0.2em] text-ink-4">AUDIO</span>
-      </div>
       </div>
     </>
   );
