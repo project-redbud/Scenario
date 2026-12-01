@@ -16,22 +16,52 @@ import { fileURLToPath } from 'node:url';
 import { CHARACTER_COLORS, parseScript, serializeScene, serializeScript } from '../shared/parser.js';
 import { mergeSceneText } from '../shared/scene-merge.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BASE_URL = (process.env.SCENARIO_URL || 'http://127.0.0.1:5175').replace(/\/+$/, '');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const CONFIG_FILE = path.join(HERE, 'config.json');
 const SERVER_NAME = 'scenario-studio';
 const SERVER_VERSION = '0.1.0';
 const PROTOCOL_VERSION = '2025-06-18';
 
-function resolveKey() {
-  if (process.env.SCENARIO_KEY) return process.env.SCENARIO_KEY.trim();
+/** 读取 mcp/config.json（可选的个人配置，已在 .gitignore 里） */
+function readConfig() {
   try {
-    return readFileSync(path.join(ROOT, 'data', '.access-key'), 'utf8').trim();
+    const raw = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'));
+    return raw && typeof raw === 'object' ? raw : {};
   } catch {
-    return '';
+    return {};
   }
 }
 
-const ACCESS_KEY = resolveKey();
+const FILE_CONFIG = readConfig();
+const BASE_URL = String(
+  process.env.SCENARIO_URL || FILE_CONFIG.url || 'http://127.0.0.1:5175',
+).replace(/\/+$/, '');
+
+/**
+ * 密钥来源优先级：环境变量 > mcp/config.json > 本机 data/.access-key（仅本机地址）
+ * 远程地址不会回落到本机密钥，避免拿错钥匙还以为能连上。
+ */
+function resolveKey() {
+  if (process.env.SCENARIO_KEY) {
+    return { key: process.env.SCENARIO_KEY.trim(), source: '环境变量 SCENARIO_KEY' };
+  }
+  const fromFile = typeof FILE_CONFIG.key === 'string' ? FILE_CONFIG.key.trim() : '';
+  if (fromFile) return { key: fromFile, source: 'mcp/config.json' };
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(BASE_URL)) {
+    try {
+      return {
+        key: readFileSync(path.join(ROOT, 'data', '.access-key'), 'utf8').trim(),
+        source: 'data/.access-key',
+      };
+    } catch {
+      /* 本地首次运行还没有密钥文件 */
+    }
+  }
+  return { key: '', source: '' };
+}
+
+const { key: ACCESS_KEY, source: KEY_SOURCE } = resolveKey();
 
 function log(...args) {
   // stdout 只能走 JSON-RPC，日志一律写 stderr
@@ -61,7 +91,11 @@ async function api(pathname, options = {}) {
   }
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('访问密钥无效：请设置环境变量 SCENARIO_KEY，或确认 data/.access-key 可读');
+      throw new Error(
+        ACCESS_KEY
+          ? '访问密钥被拒绝：检查 mcp/config.json 里的 key 是否与目标服务一致'
+          : `还没有配置访问密钥：在 ${CONFIG_FILE} 里填 "key"，或设置环境变量 SCENARIO_KEY`,
+      );
     }
     const detail = data && typeof data === 'object' ? data.error : String(data || '');
     throw new Error(`HTTP ${response.status}${detail ? `：${detail}` : ''}`);
@@ -494,7 +528,40 @@ function start() {
   });
 
   reader.on('close', () => process.exit(0));
-  log(`ready · ${BASE_URL}${ACCESS_KEY ? ' · key ok' : ' · 未找到访问密钥'}`);
+  log(
+    `ready · ${BASE_URL} · ${ACCESS_KEY ? `密钥来自 ${KEY_SOURCE}` : '未配置密钥（见 mcp/config.json）'}`,
+  );
 }
 
-start();
+/** --check：不开 MCP，只验证地址与密钥，方便配置后自检 */
+async function selfCheck() {
+  const line = (text) => process.stdout.write(`${text}\n`);
+  line(`服务地址  ${BASE_URL}`);
+  line(`密钥来源  ${KEY_SOURCE || '未配置'}`);
+  if (!ACCESS_KEY) {
+    line('');
+    line(`没有找到访问密钥。请在 ${CONFIG_FILE} 里填写：`);
+    line('  { "url": "https://your-server.example.com", "key": "你的访问密钥" }');
+    line('也可以临时用环境变量 SCENARIO_KEY 覆盖。');
+    process.exit(1);
+  }
+  try {
+    const tree = await api('/api/tree');
+    const sites = tree.sites || [];
+    const scripts = sites.reduce(
+      (total, site) =>
+        total + (site.projects || []).reduce((sum, project) => sum + (project.scripts || []).length, 0),
+      0,
+    );
+    line(`连接成功  ${sites.length} 个站点 · ${scripts} 部剧本`);
+  } catch (error) {
+    line(`连接失败  ${error.message}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv.includes('--check')) {
+  await selfCheck();
+} else {
+  start();
+}

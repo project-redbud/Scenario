@@ -6,6 +6,7 @@ release/
 data/backups/
 data/archive/
 data/audio/
+mcp/config.json
 data/script.legacy.json
 data/.access-key
 data/.auth-secret

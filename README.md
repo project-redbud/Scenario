@@ -243,7 +243,8 @@ npm run typecheck  # TypeScript 检查
 先启动剧本服务，然后：
 
 ```bash
-npm run mcp        # 实际执行 node mcp/server.mjs，走 stdio
+npm run mcp          # node mcp/server.mjs，走 stdio
+npm run mcp:check    # 自检：确认地址与密钥能连上
 ```
 
 在支持 stdio 的 MCP 客户端里注册（路径换成本机项目目录）：
@@ -253,14 +254,22 @@ npm run mcp        # 实际执行 node mcp/server.mjs，走 stdio
   "mcpServers": {
     "scenario": {
       "command": "node",
-      "args": ["C:/Users/you/scenario/mcp/server.mjs"],
-      "env": { "SCENARIO_URL": "http://127.0.0.1:5175" }
+      "args": ["C:/Users/you/scenario/mcp/server.mjs"]
     }
   }
 }
 ```
 
-访问密钥默认读 `data/.access-key`，也可以用环境变量 `SCENARIO_KEY` 覆盖。
+**地址与密钥在 `mcp/config.json` 里配置**（这个文件已在 `.gitignore` 中，不会提交）：
+
+```json
+{
+  "url": "https://your-server.example.com",
+  "key": "填访问密钥"
+}
+```
+
+优先级：环境变量 `SCENARIO_URL` / `SCENARIO_KEY` > `mcp/config.json` > 本机 `data/.access-key`（只对本机地址生效）。填好后跑 `npm run mcp:check`，会打印地址、密钥来源和连通结果。
 
 | 工具 | 作用 |
 | --- | --- |
@@ -272,6 +281,8 @@ npm run mcp        # 实际执行 node mcp/server.mjs，走 stdio
 | `update_script_meta` | 修改标题 / 副标题 / 一句话简介 / 作者 |
 
 AI 的写入会先读最新版本再保存；如果界面上还有未保存的修改，界面保存时会走原有的冲突保护（提示重新载入或覆盖），不会悄悄覆盖掉手改的内容。
+
+> 注意：MCP 读写走的是 `GET /api/tree`、`GET/PUT /api/scripts/:id` 这些老接口，所以对着旧版本部署也能用；但旧版本不认识音频行、整场文本等新字段，编辑远端剧本前先确认那边的版本。
 
 ## 数据模型
 
