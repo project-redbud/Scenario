@@ -4,10 +4,10 @@ import { useStore } from '../lib/store';
 import type { Character, Identity } from '../types';
 import {
   cn,
-  countChars,
   identitiesOf,
   pad2,
   primaryRole,
+  rankCharacters,
   tint,
   truncate,
   uid,
@@ -20,23 +20,9 @@ export function CharactersView({ editing }: { editing: boolean }) {
 
   if (!script) return null;
 
-  const statsFor = (character: Character) => {
-    let lines = 0;
-    let words = 0;
-    let quote = '';
-    for (const scene of script.scenes) {
-      for (const beat of scene.beats) {
-        for (const line of beat.lines) {
-          if (line.speaker !== character.name) continue;
-          lines += 1;
-          words += countChars(line.text);
-          if (!quote && line.type === 'dialogue' && line.text.trim()) quote = line.text.trim();
-        }
-      }
-    }
-    const scenes = script.scenes.filter((scene) => scene.cast.includes(character.name)).length;
-    return { lines, words, scenes, quote };
-  };
+  // 按台词数从多到少排列：台词多的角色通常更重要，排在前面更好找
+  const ranked = rankCharacters(script);
+  const lineCounts = new Map(ranked.map((entry) => [entry.character.id, entry.lines]));
 
   // 每个「角色 + 称呼」被多少句台词用作显示名
   const aliasUsage = new Map<string, number>();
@@ -59,7 +45,7 @@ export function CharactersView({ editing }: { editing: boolean }) {
   };
 
   const removeCharacter = (character: Character) => {
-    const used = statsFor(character).lines;
+    const used = lineCounts.get(character.id) || 0;
     const message = used
       ? `「${character.name}」还有 ${used} 行台词引用该名字。删除角色不会删除台词，确定继续？`
       : `删除角色「${character.name}」？`;
@@ -74,8 +60,13 @@ export function CharactersView({ editing }: { editing: boolean }) {
 
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[29px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">
+          <h1 className="flex flex-wrap items-baseline gap-2.5 text-[29px] font-semibold tracking-[-0.02em] text-ink sm:text-[32px]">
             角色档案
+            {script.characters.length > 1 ? (
+              <span className="font-mono text-[9px] font-normal tracking-[0.16em] text-ink-4">
+                按台词数排序
+              </span>
+            ) : null}
           </h1>
           <p className="mt-2 max-w-[600px] text-[11.5px] leading-[1.85] text-ink-3">
             角色名是台词中的真实说话人，改名会同步全部台词。身份轨迹按剧情顺序记录他在不同阶段被怎么称呼；台词还能单独指定「显示为」，用于身份未揭晓、化名或只闻其声的场合。
@@ -99,8 +90,8 @@ export function CharactersView({ editing }: { editing: boolean }) {
           editing ? 'xl:grid-cols-2' : 'xl:grid-cols-3',
         )}
       >
-        {script.characters.map((character, index) => {
-          const stats = statsFor(character);
+        {ranked.map(({ character, lines, words, scenes, quote, index }) => {
+          const stats = { lines, words, scenes, quote };
           const identities = identitiesOf(character);
 
           const patchIdentities = (next: Identity[]) =>

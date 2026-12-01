@@ -61,6 +61,61 @@ export function characterByName(script: Script | null, name: string): Character 
   return script?.characters.find((c) => c.name === name);
 }
 
+export interface RankedCharacter {
+  character: Character;
+  lines: number;
+  words: number;
+  scenes: number;
+  /** 第一句有正文的台词，用于档案卡引用 */
+  quote: string;
+  /** 档案里的原始位置，台词数相同时保持稳定顺序 */
+  index: number;
+}
+
+/**
+ * 按台词数从多到少排列角色；同台词数时比字数，再相同则保持档案顺序。
+ * 一次遍历统计所有台词，避免每个角色都扫一遍全剧。
+ */
+export function rankCharacters(script: Script): RankedCharacter[] {
+  const counters = new Map<string, { lines: number; words: number; quote: string }>();
+  for (const scene of script.scenes) {
+    for (const beat of scene.beats) {
+      for (const line of beat.lines) {
+        const name = line.speaker;
+        if (!name) continue;
+        const entry = counters.get(name) || { lines: 0, words: 0, quote: '' };
+        entry.lines += 1;
+        entry.words += countChars(line.text);
+        if (!entry.quote && line.type === 'dialogue' && line.text.trim()) {
+          entry.quote = line.text.trim();
+        }
+        counters.set(name, entry);
+      }
+    }
+  }
+
+  const castCount = new Map<string, number>();
+  for (const scene of script.scenes) {
+    for (const name of scene.cast) {
+      castCount.set(name, (castCount.get(name) || 0) + 1);
+    }
+  }
+
+  return script.characters
+    .map((character, index) => {
+      const counter = counters.get(character.name) || { lines: 0, words: 0, quote: '' };
+      return {
+        character,
+        lines: counter.lines,
+        words: counter.words,
+        quote: counter.quote,
+        scenes: castCount.get(character.name) || 0,
+        index,
+      };
+    })
+    .sort((a, b) => b.lines - a.lines || b.words - a.words || a.index - b.index);
+}
+
 export function characterColor(script: Script | null, name: string): string {
   return characterByName(script, name)?.color || '#7d7668';
 }

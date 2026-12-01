@@ -2,7 +2,7 @@ import { ArrowUpRight, BookOpen, FilePlus2, FileUp, PenLine, Sparkles } from 'lu
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
-import { characterByName, cn, countChars, formatDate, pad2, primaryRole, sceneStats, scriptStats, tint } from '../lib/utils';
+import { characterByName, cn, formatDate, pad2, primaryRole, rankCharacters, sceneStats, scriptStats, tint } from '../lib/utils';
 import { Avatar, Button, Chip } from './ui';
 
 export function Overview({
@@ -22,22 +22,9 @@ export function Overview({
   const stats = scriptStats(script);
   const firstScene = script.scenes[0];
 
-  const characterStats = (name: string) => {
-    let lines = 0;
-    let words = 0;
-    for (const scene of script.scenes) {
-      for (const beat of scene.beats) {
-        for (const line of beat.lines) {
-          if (line.speaker === name) {
-            lines += 1;
-            words += countChars(line.text);
-          }
-        }
-      }
-    }
-    const scenes = script.scenes.filter((scene) => scene.cast.includes(name)).length;
-    return { lines, words, scenes };
-  };
+  const rankedCharacters = rankCharacters(script);
+  const previewCharacters = rankedCharacters.slice(0, 10);
+  const hiddenCharacters = rankedCharacters.length - previewCharacters.length;
 
   return (
     <div className="anim-in mx-auto w-full max-w-[1040px]">
@@ -159,10 +146,15 @@ export function Overview({
       <div className="mt-14 flex items-end justify-between gap-4">
         <div>
           <div className="rule-label">角色档案</div>
-          <h2 className="mt-2.5 text-[20px] font-semibold tracking-tight text-ink">
+          <h2 className="mt-2.5 flex flex-wrap items-baseline gap-2 text-[20px] font-semibold tracking-tight text-ink">
             {script.characters.length
               ? `${script.characters.length} 位角色贯穿其中`
               : '还没有角色'}
+            {script.characters.length > 1 ? (
+              <span className="font-mono text-[9px] font-normal tracking-[0.16em] text-ink-4">
+                按台词数排序
+              </span>
+            ) : null}
           </h2>
         </div>
         <a
@@ -194,8 +186,7 @@ export function Overview({
           script.characters.length === 0 && 'hidden',
         )}
       >
-        {script.characters.map((character) => {
-          const cStats = characterStats(character.name);
+        {previewCharacters.map(({ character, lines, scenes }) => {
           return (
             <a
               key={character.id}
@@ -221,13 +212,23 @@ export function Overview({
                 {character.desc || '还没有写下这个角色的注脚。'}
               </p>
               <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 font-mono text-[9.5px] text-ink-4">
-                <span>{cStats.lines} LINES</span>
-                <span>{cStats.scenes} SCENES</span>
+                <span>{lines} LINES</span>
+                <span>{scenes} SCENES</span>
               </div>
             </a>
           );
         })}
       </div>
+
+      {hiddenCharacters > 0 ? (
+        <a
+          href={href.characters(scriptId)}
+          className="mt-3 flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong bg-surface-2/40 px-4 py-3 text-[11.5px] text-ink-3 transition-colors hover:border-accent/40 hover:text-accent"
+        >
+          还有 {hiddenCharacters} 位角色 · 查看完整档案
+          <ArrowUpRight size={12} />
+        </a>
+      ) : null}
 
       {/* Scenes */}
       <div className="mt-14">
