@@ -1,9 +1,10 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
   Clock,
   EyeOff,
+  FileCode2,
   MapPin,
   Plus,
   Trash2,
@@ -25,6 +26,7 @@ import {
 import { href } from '../lib/hooks';
 import { Avatar, Button, Chip, IconButton, useToast } from './ui';
 import { LineEditor, LineView } from './Line';
+import { SceneTextDialog } from './SceneTextDialog';
 
 interface Props {
   sceneId: string;
@@ -35,6 +37,7 @@ interface Props {
 export function SceneView({ sceneId, beatId, editing }: Props) {
   const { script, scriptId, actions, spoilerGuard, toggleSpoilerGuard } = useStore();
   const toast = useToast();
+  const [textOpen, setTextOpen] = useState(false);
   const scene = script?.scenes.find((item) => item.id === sceneId);
   const index = script ? script.scenes.findIndex((item) => item.id === sceneId) : -1;
 
@@ -336,6 +339,10 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
             <Plus size={12} />
             新建场景
           </Button>
+          <Button size="sm" variant="outline" onClick={() => setTextOpen(true)} title="把本场当作纯文本批量修改">
+            <FileCode2 size={12} />
+            整场文本
+          </Button>
           <Button
             size="sm"
             variant="danger"
@@ -398,6 +405,8 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
       <p className="mt-8 pb-2 text-center font-mono text-[9px] tracking-[0.18em] text-ink-4">
         {script.meta.title} · {script.meta.subtitle}
       </p>
+
+      <SceneTextDialog open={textOpen} scene={scene} onClose={() => setTextOpen(false)} />
     </div>
   );
 }
@@ -495,6 +504,7 @@ function SceneForm({ scene }: { scene: Scene }) {
           ) : null}
         </div>
       </Field>
+
     </div>
   );
 }

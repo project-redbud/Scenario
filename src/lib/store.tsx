@@ -101,6 +101,8 @@ interface Actions {
   moveLine: (sceneId: string, beatId: string, lineId: string, dir: -1 | 1) => void;
   importScript: (incoming: Script, mode: ImportMode) => void;
   mergeScript: (incoming: Script, plan: MergePlanItem[]) => void;
+  /** 整场文本编辑：用解析结果替换某场，保留场景 id，并补齐新出现的角色 */
+  replaceScene: (next: Scene) => void;
   ensureCharacter: (name: string, sceneId?: string) => void;
 }
 
@@ -773,6 +775,33 @@ export function StoreProvider({
     [mutate],
   );
 
+  const replaceScene = useCallback<Actions['replaceScene']>(
+    (next) =>
+      mutate((prev) => {
+        const index = prev.scenes.findIndex((scene) => scene.id === next.id);
+        if (index < 0) return prev;
+
+        const characters = prev.characters.slice();
+        for (const rawName of next.cast || []) {
+          const name = rawName.trim();
+          if (!name || (NARRATOR_LABELS as string[]).includes(name)) continue;
+          if (characters.some((character) => character.name === name)) continue;
+          characters.push({
+            id: uid('c'),
+            name,
+            color: CHARACTER_COLORS[characters.length % CHARACTER_COLORS.length],
+            desc: '',
+            identities: [],
+          });
+        }
+
+        const scenes = prev.scenes.slice();
+        scenes[index] = next;
+        return { ...prev, characters, scenes };
+      }),
+    [mutate],
+  );
+
   const save = useCallback<StoreValue['save']>(async (options = {}) => {
     if (!script || !scriptId) return { ok: false, error: '剧本尚未加载' };
     const prepared = withAllSpeakers(script);
@@ -871,6 +900,7 @@ export function StoreProvider({
       moveLine,
       importScript,
       mergeScript,
+      replaceScene,
       ensureCharacter,
     }),
     [
@@ -892,6 +922,7 @@ export function StoreProvider({
       moveLine,
       importScript,
       mergeScript,
+      replaceScene,
       ensureCharacter,
     ],
   );

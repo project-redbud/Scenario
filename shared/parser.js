@@ -448,60 +448,76 @@ export function parseScript(text, options = {}) {
   return { characters, scenes, stats, warnings };
 }
 
+/** 单行 -> 文本（导出与整场编辑共用） */
+function serializeLine(line) {
+  const alias = line.display ? `【显示：${line.display}】` : '';
+  if (line.type === 'dialogue') {
+    return `${alias}${line.speaker}${line.cue ? `（${line.cue}）` : ''}：${line.text || ''}`;
+  }
+  if (line.type === 'narration') {
+    const head = line.speaker || '旁白';
+    return `${alias}（${head}${line.cue ? `，${line.cue}` : ''}）：${line.text || ''}`;
+  }
+  if (line.type === 'audio') {
+    const note = line.cue ? `（${line.cue}）` : '';
+    const src = line.src ? ` → ${line.src}` : '';
+    return `[音频] ${line.text || ''}${note}${src}`.trimEnd();
+  }
+  return line.text || '';
+}
+
+/**
+ * 单场 -> 文本。
+ * 传 characters + written 时人物会带上身份；不传则只写名字（整场文本编辑用）。
+ */
+export function serializeScene(scene, options = {}) {
+  const characters = Array.isArray(options.characters) ? options.characters : null;
+  const written = options.written instanceof Set ? options.written : new Set();
+  const out = [];
+
+  out.push(`## ${scene.title}${scene.time ? `（${scene.time}）` : ''}`);
+  if (scene.location) out.push(`地点：${scene.location}`);
+  if (scene.time) out.push(`时间：${scene.time}`);
+  if (scene.summary) out.push(`备注：${scene.summary}`);
+
+  const cast = scene.cast || [];
+  if (cast.length) {
+    const items = cast.map((name) => {
+      if (!characters) return name;
+      const c = characters.find((x) => x.name === name);
+      const identities = c && Array.isArray(c.identities) ? c.identities : [];
+      // 真名那条作为主身份；其余按「称呼：身份」列在括号里
+      const self = identities.find((identity) => identity.name === name);
+      const primary = (self ? self.role : '') || (c && c.role) || '';
+      const others = identities.filter((identity) => identity !== self);
+      const extra = written.has(name)
+        ? ''
+        : others
+            .filter((identity) => identity.name)
+            .map((identity) => `${identity.name}${identity.role ? `：${identity.role}` : ''}`)
+            .join('｜');
+      written.add(name);
+      const inside = primary ? [primary, extra].filter(Boolean).join('｜') : extra ? `｜${extra}` : '';
+      return inside ? `${name}（${inside}）` : name;
+    });
+    out.push(`人物：${items.join('、')}`);
+  }
+  out.push('');
+
+  (scene.beats || []).forEach((beat, index) => {
+    out.push(`--- ${beat.title || `分镜 ${pad2(index + 1)}`}`);
+    for (const line of beat.lines || []) out.push(serializeLine(line));
+    out.push('');
+  });
+
+  return out.join('\n');
+}
+
 /** 结构化数据 -> 可再次导入的剧本文本 */
 export function serializeScript(script) {
-  const out = [];
-  const writtenIdentities = new Set();
-  for (const scene of script.scenes || []) {
-    out.push(`## ${scene.title}${scene.time ? `（${scene.time}）` : ''}`);
-    if (scene.location) out.push(`地点：${scene.location}`);
-    if (scene.time) out.push(`时间：${scene.time}`);
-    if (scene.cast && scene.cast.length) {
-      const items = scene.cast.map((name) => {
-        const c = (script.characters || []).find((x) => x.name === name);
-        const identities = c && Array.isArray(c.identities) ? c.identities : [];
-        // 真名那条作为主身份；其余按「称呼：身份」列在括号里
-        const self = identities.find((identity) => identity.name === name);
-        const primary = (self ? self.role : '') || (c && c.role) || '';
-        const others = identities.filter((identity) => identity !== self);
-        const extra =
-          writtenIdentities.has(name)
-            ? ''
-            : others
-                .filter((identity) => identity.name)
-                .map((identity) => `${identity.name}${identity.role ? `：${identity.role}` : ''}`)
-                .join('｜');
-        writtenIdentities.add(name);
-        const inside = primary
-          ? [primary, extra].filter(Boolean).join('｜')
-          : extra
-            ? `｜${extra}`
-            : '';
-        return inside ? `${name}（${inside}）` : name;
-      });
-      out.push(`人物：${items.join('、')}`);
-    }
-    out.push('');
-
-    (scene.beats || []).forEach((beat, index) => {
-      out.push(`--- ${beat.title || `分镜 ${pad2(index + 1)}`}`);
-      for (const line of beat.lines || []) {
-        const alias = line.display ? `【显示：${line.display}】` : '';
-        if (line.type === 'dialogue') {
-          out.push(`${alias}${line.speaker}${line.cue ? `（${line.cue}）` : ''}：${line.text || ''}`);
-        } else if (line.type === 'narration') {
-          const head = line.speaker || '旁白';
-          out.push(`${alias}（${head}${line.cue ? `，${line.cue}` : ''}）：${line.text || ''}`);
-        } else if (line.type === 'audio') {
-          const note = line.cue ? `（${line.cue}）` : '';
-          const src = line.src ? ` → ${line.src}` : '';
-          out.push(`[音频] ${line.text || ''}${note}${src}`.trimEnd());
-        } else {
-          out.push(line.text || '');
-        }
-      }
-      out.push('');
-    });
-  }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  const written = new Set();
+  const blocks = (script.scenes || []).map((scene) =>
+    serializeScene(scene, { characters: script.characters || [], written }),
+  );
+  return blocks.join('\n\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }

@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertCircle, Check, X } from 'lucide-react';
 import { cn, initial } from '../lib/utils';
 
@@ -162,7 +163,7 @@ export function Modal({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div className="no-print fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto p-4 sm:p-8">
       <div
         className="anim-in fixed inset-0 bg-[#0b0a08]/45 backdrop-blur-[3px]"
@@ -179,7 +180,8 @@ export function Modal({
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
