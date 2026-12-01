@@ -108,7 +108,9 @@ copy /y "README.md" "%OUT%\" >nul
   echo     "node": ">=20"
   echo   },
   echo   "scripts": {
-  echo     "start": "node server.js"
+  echo     "start": "node server.js",
+  echo     "mcp": "node mcp/server.mjs",
+  echo     "mcp:check": "node mcp/server.mjs --check"
   echo   }
   echo }
 ) > "%OUT%\package.json"
