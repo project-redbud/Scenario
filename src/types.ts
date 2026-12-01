@@ -127,6 +127,8 @@ export interface TrashItem {
   /** 上级名称，例如 ["天象宇宙", "第一章 · 天象楼"] */
   path: string[];
   counts: TrashCounts;
+  /** 剧本项：磁盘上保留的历史版本份数 */
+  backups?: number;
 }
 
 export type Route =

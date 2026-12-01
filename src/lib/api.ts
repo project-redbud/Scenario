@@ -112,6 +112,13 @@ export async function archiveNode(kind: ArchiveKind, id: string): Promise<void> 
   await parseJson<{ ok: boolean }>(response);
 }
 
+/** 永久删除已归档的剧本（连同历史版本） */
+export async function deleteScriptPermanently(id: string): Promise<{ backups: number }> {
+  const response = await fetch(`/api/scripts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  const data = await parseJson<{ ok: boolean; backups: number }>(response);
+  return { backups: data.backups ?? 0 };
+}
+
 export async function restoreNode(kind: ArchiveKind, id: string): Promise<void> {
   const response = await fetch(
     `/api/${ARCHIVE_PATH[kind]}/${encodeURIComponent(id)}/restore`,

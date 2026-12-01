@@ -1094,7 +1094,18 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/trash' && req.method === 'GET') {
       const library = await getLibrary();
-      sendJson(res, 200, { items: buildTrash(library) });
+      const items = buildTrash(library);
+      for (const item of items) {
+        if (item.kind !== 'script') continue;
+        try {
+          item.backups = (await fs.readdir(path.join(BACKUP_DIR, item.id))).filter((file) =>
+            BACKUP_FILE_RE.test(file),
+          ).length;
+        } catch {
+          item.backups = 0;
+        }
+      }
+      sendJson(res, 200, { items });
       return;
     }
 
@@ -1533,6 +1544,30 @@ const server = http.createServer(async (req, res) => {
       const library = await getLibrary();
       const ref = findScript(library, scriptId);
       if (!ref) throw new HttpError(404, '剧本不存在');
+
+      // 永久删除：只允许删已归档的剧本，文件与历史版本一起清掉
+      if (req.method === 'DELETE') {
+        requireUnlocked(ref.project.id, req);
+        if (!ref.entry.archivedAt) {
+          throw new HttpError(409, '请先把剧本移到归档，再永久删除');
+        }
+        let backups = 0;
+        const backupDir = path.join(BACKUP_DIR, scriptId);
+        try {
+          backups = (await fs.readdir(backupDir)).filter((file) => BACKUP_FILE_RE.test(file)).length;
+        } catch {
+          backups = 0;
+        }
+        ref.project.scripts = (ref.project.scripts || []).filter((item) => item.id !== scriptId);
+        ref.project.updatedAt = nowIso();
+        ref.site.updatedAt = ref.project.updatedAt;
+        await fs.rm(scriptFile(scriptId), { force: true });
+        await fs.rm(backupDir, { recursive: true, force: true });
+        await saveLibrary(library);
+        sendJson(res, 200, { ok: true, backups });
+        return;
+      }
+
       if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
       if (req.method === 'GET') {
         const script = await readScriptFile(scriptId);

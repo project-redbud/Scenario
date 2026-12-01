@@ -5,6 +5,7 @@ import {
   FileText,
   FolderOpen,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import { fetchTrash } from '../lib/api';
 import { href } from '../lib/hooks';
@@ -12,6 +13,7 @@ import { useWorkspace } from '../lib/workspace';
 import type { TrashItem } from '../types';
 import { formatDate, tint } from '../lib/utils';
 import { Button, EmptyHint, useToast } from './ui';
+import { DeleteScriptDialog } from './DeleteScriptDialog';
 
 const KIND_META = {
   site: { label: '站点', icon: Building2, color: '#2f6feb' },
@@ -36,6 +38,7 @@ export function TrashView() {
   const [items, setItems] = useState<TrashItem[] | null>(null);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [deleting, setDeleting] = useState<TrashItem | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -149,20 +152,44 @@ export function TrashView() {
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => void restore(item)}
-                  disabled={busyId === item.id}
-                >
-                  <ArchiveRestore size={13} />
-                  {busyId === item.id ? '恢复中…' : '恢复'}
-                </Button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {item.kind === 'script' ? (
+                    <Button
+                      variant="ghost"
+                      className="!text-danger hover:!bg-danger/10"
+                      onClick={() => setDeleting(item)}
+                      disabled={busyId === item.id}
+                      title="从磁盘彻底删除剧本与历史版本"
+                    >
+                      <Trash2 size={13} />
+                      永久删除
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => void restore(item)}
+                    disabled={busyId === item.id}
+                  >
+                    <ArchiveRestore size={13} />
+                    {busyId === item.id ? '恢复中…' : '恢复'}
+                  </Button>
+                </div>
               </div>
             );
           })}
         </div>
       )}
+
+      <DeleteScriptDialog
+        open={Boolean(deleting)}
+        item={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          void load();
+          void refresh();
+        }}
+      />
     </div>
   );
 }
