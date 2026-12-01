@@ -79,6 +79,7 @@ mkdir "%OUT%"
 mkdir "%OUT%\dist"
 mkdir "%OUT%\shared"
 mkdir "%OUT%\scripts"
+mkdir "%OUT%\mcp"
 
 xcopy "dist\*" "%OUT%\dist\" /E /I /Q /Y >nul
 if errorlevel 1 goto :copyfail
@@ -86,9 +87,13 @@ copy /y "server.js" "%OUT%\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "shared\parser.js" "%OUT%\shared\" >nul
 if errorlevel 1 goto :copyfail
+copy /y "shared\scene-merge.js" "%OUT%\shared\" >nul
+if errorlevel 1 goto :copyfail
 copy /y "scripts\seed.mjs" "%OUT%\scripts\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "scripts\sample-script.txt" "%OUT%\scripts\" >nul
+if errorlevel 1 goto :copyfail
+copy /y "mcp\server.mjs" "%OUT%\mcp\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "README.md" "%OUT%\" >nul
 
@@ -140,7 +145,7 @@ if exist "%ZIP%" (
 )
 echo.
 echo   发布目录包含：
-echo     server.js  /  shared\parser.js  /  scripts\  /  dist\
+echo     server.js  /  shared\parser.js  /  scripts\  /  mcp\  /  dist\
 echo     package.json  /  start.bat  /  README.md
 echo.
 echo   运行方式：进入发布目录，双击 start.bat，或执行 node server.js

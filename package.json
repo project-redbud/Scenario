@@ -15,7 +15,8 @@
     "start": "node server.js",
     "server": "node server.js",
     "seed": "node scripts/seed.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "mcp": "node mcp/server.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.80.0",
