@@ -241,6 +241,14 @@ export function Overview({
         <div className="mt-5 space-y-2.5">
           {script.scenes.map((scene, index) => {
             const sStats = sceneStats(scene);
+            const gameplayKinds = [
+              ...new Set(
+                scene.beats
+                  .flatMap((beat) => beat.lines)
+                  .filter((line) => line.type === 'gameplay' && line.gameplay)
+                  .map((line) => line.gameplay!.kind),
+              ),
+            ];
             return (
               <div
                 key={scene.id}
@@ -261,16 +269,22 @@ export function Overview({
                         {scene.time}
                       </span>
                     ) : null}
-                    {scene.gameplay && GAMEPLAY_BY_KEY[scene.gameplay.kind] ? (
-                      <span
-                        className="shrink-0 rounded-full px-1.5 py-[1px] font-mono text-[8.5px] tracking-wide"
-                        style={{
-                          background: tint(GAMEPLAY_BY_KEY[scene.gameplay.kind].color, 0.11),
-                          color: GAMEPLAY_BY_KEY[scene.gameplay.kind].color,
-                        }}
-                      >
-                        {GAMEPLAY_BY_KEY[scene.gameplay.kind].label}
-                        {scene.gameplay.title ? ` · ${scene.gameplay.title}` : ''}
+                    {gameplayKinds.slice(0, 3).map((kind) => {
+                      const type = GAMEPLAY_BY_KEY[kind];
+                      if (!type) return null;
+                      return (
+                        <span
+                          key={kind}
+                          className="shrink-0 rounded-full px-1.5 py-[1px] font-mono text-[8.5px] tracking-wide"
+                          style={{ background: tint(type.color, 0.11), color: type.color }}
+                        >
+                          {type.label}
+                        </span>
+                      );
+                    })}
+                    {gameplayKinds.length > 3 ? (
+                      <span className="shrink-0 font-mono text-[8.5px] text-ink-4">
+                        +{gameplayKinds.length - 3}
                       </span>
                     ) : null}
                   </div>

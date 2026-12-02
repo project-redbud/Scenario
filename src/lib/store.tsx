@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CHARACTER_COLORS, NARRATOR_LABELS } from '../../shared/parser.js';
+import { emptyGameplay } from '../../shared/gameplay.js';
 import type { Character, LineType, Scene, Script, ScriptLine } from '../types';
 import {
   ApiError,
@@ -668,6 +669,9 @@ export function StoreProvider({
             display: '',
             cue: '',
             text: '',
+            ...(type === 'gameplay'
+              ? { gameplay: emptyGameplay('battle') as NonNullable<ScriptLine['gameplay']> }
+              : {}),
           };
           return {
             ...scene,

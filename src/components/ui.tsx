@@ -283,7 +283,7 @@ export function TypeSwitch({
   className,
 }: {
   value: string;
-  onChange: (value: 'dialogue' | 'action' | 'narration' | 'stage' | 'audio') => void;
+  onChange: (value: 'dialogue' | 'action' | 'narration' | 'stage' | 'audio' | 'gameplay') => void;
   className?: string;
 }) {
   const options = [
@@ -292,6 +292,7 @@ export function TypeSwitch({
     { value: 'narration', label: '旁白' },
     { value: 'stage', label: '场景' },
     { value: 'audio', label: '音频' },
+    { value: 'gameplay', label: '玩法' },
   ] as const;
   return (
     <div className={cn('flex items-center rounded-lg border border-line bg-surface-2 p-0.5', className)}>

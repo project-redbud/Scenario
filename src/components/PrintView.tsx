@@ -3,7 +3,6 @@ import { useStore } from '../lib/store';
 import { href, navigate } from '../lib/hooks';
 import { characterByName, pad2, primaryRole, scriptStats } from '../lib/utils';
 import { LineView } from './Line';
-import { GAMEPLAY_BY_KEY, gameplayFields } from '../../shared/gameplay.js';
 import { Button } from './ui';
 
 /** 打印 / 另存 PDF：整部剧本连续排版，屏幕上是预览，打印时按场景分页 */
@@ -108,23 +107,6 @@ export function PrintView({ scriptId }: { scriptId: string }) {
 
             {scene.summary ? (
               <p className="mt-1.5 text-[11px] leading-relaxed text-ink-4">{scene.summary}</p>
-            ) : null}
-
-            {scene.gameplay && GAMEPLAY_BY_KEY[scene.gameplay.kind] ? (
-              <div className="mt-2 rounded-lg border border-line px-3 py-2">
-                <div className="text-[10px] font-medium text-ink-2">
-                  玩法 · {GAMEPLAY_BY_KEY[scene.gameplay.kind].label}
-                  {scene.gameplay.title ? ` · ${scene.gameplay.title}` : ''}
-                </div>
-                <div className="mt-1 grid gap-x-4 gap-y-0.5 text-[10px] leading-relaxed text-ink-3 sm:grid-cols-2">
-                  {gameplayFields(scene.gameplay).map((item: { key: string; label: string; value: string }) => (
-                    <div key={item.key} className="whitespace-pre-line">
-                      <span className="text-ink-4">{item.label}：</span>
-                      {item.value}
-                    </div>
-                  ))}
-                </div>
-              </div>
             ) : null}
 
             <div className="mt-5 space-y-6">

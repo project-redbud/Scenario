@@ -27,7 +27,6 @@ import { href } from '../lib/hooks';
 import { Avatar, Button, Chip, IconButton, useToast } from './ui';
 import { LineEditor, LineView } from './Line';
 import { SceneTextDialog } from './SceneTextDialog';
-import { GameplayCard } from './GameplayCard';
 
 interface Props {
   sceneId: string;
@@ -192,8 +191,6 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
         )}
       </header>
 
-      <GameplayCard scene={scene} editing={editing} />
-
       {spoilerGuard && !editing ? (
         <div className="mt-7 flex flex-wrap items-center gap-2 rounded-lg border border-accent/25 bg-accent-soft/70 px-3 py-2">
           <EyeOff size={12} className="shrink-0 text-accent" />
@@ -314,6 +311,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                     ['narration', '旁白'],
                     ['stage', '场景'],
                     ['audio', '音频'],
+                    ['gameplay', '玩法'],
                   ] as const
                 ).map(([type, label]) => (
                   <button

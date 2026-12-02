@@ -112,7 +112,7 @@ export function SceneTextDialog({
             <span className="font-mono">--- 分镜</span>、
             <span className="font-mono">角色（括注）：台词</span>、
             <span className="font-mono">[音频] 名称 → 地址</span>、
-            <span className="font-mono">玩法：战斗</span>
+            <span className="font-mono">[玩法] 战斗</span>
           </p>
         </div>
 

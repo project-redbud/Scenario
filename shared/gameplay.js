@@ -166,6 +166,44 @@ export function gameplayFields(gameplay) {
     .filter((item) => item.value);
 }
 
+/** 稳定签名：字段按键排序，用于合并 / 差分比较 */
+export function gameplaySignature(gameplay) {
+  if (!gameplay || !GAMEPLAY_BY_KEY[gameplay.kind]) return '';
+  return [
+    gameplay.kind,
+    gameplay.title || '',
+    ...Object.keys(gameplay.params || {})
+      .sort()
+      .map((key) => `${key}=${gameplay.params[key]}`),
+  ].join('\u0001');
+}
+
+/** 一行摘要：战斗 · 第一波 */
+export function gameplaySummary(gameplay) {
+  const type = gameplay && GAMEPLAY_BY_KEY[gameplay.kind];
+  if (!type) return '';
+  return gameplay.title ? `${type.label} · ${gameplay.title}` : type.label;
+}
+
+/** 两个玩法块之间的差异，用于历史对比 */
+export function gameplayDiffText(prev, next) {
+  const before = prev && GAMEPLAY_BY_KEY[prev.kind];
+  const after = next && GAMEPLAY_BY_KEY[next.kind];
+  if (!before || !after || prev.kind !== next.kind) {
+    return `${gameplaySummary(prev) || '—'} → ${gameplaySummary(next) || '—'}`;
+  }
+  const parts = [];
+  if ((prev.title || '') !== (next.title || '')) {
+    parts.push(`标题 ${prev.title || '—'} → ${next.title || '—'}`);
+  }
+  for (const field of after.fields) {
+    const a = String(prev.params?.[field.key] || '').trim();
+    const b = String(next.params?.[field.key] || '').trim();
+    if (a !== b) parts.push(`${field.label} ${a || '—'} → ${b || '—'}`);
+  }
+  return parts.join('；') || gameplaySummary(next);
+}
+
 /** 按标签找字段定义（解析文本用） */
 export function gameplayFieldByLabel(kind, label) {
   const type = GAMEPLAY_BY_KEY[kind];

@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp, Pause, Play, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
-import type { Character, LineType, ScriptLine } from '../types';
+import type { Character, Gameplay, LineType, ScriptLine } from '../types';
+import { emptyGameplay } from '../../shared/gameplay.js';
 import { uploadAudio } from '../lib/api';
 import { useStore } from '../lib/store';
 import { aliasColor, aliasOf, cn, pad2, primaryRole, tint } from '../lib/utils';
 import { AutoTextarea, IconButton, TypeSwitch } from './ui';
+import { GameplayLineEditor, GameplayLineView } from './GameplayLine';
 
 /** 同一时间只让一条音频在播 */
 let activeAudio: HTMLAudioElement | null = null;
@@ -180,6 +182,10 @@ export function LineView({
     return <AudioCueLine line={line} id={id} />;
   }
 
+  if (line.type === 'gameplay') {
+    return <GameplayLineView line={line} id={id} />;
+  }
+
   if (line.type === 'stage') {
     if (!line.text.trim()) return null;
     return (
@@ -348,6 +354,8 @@ export function LineEditor({
       });
     } else if (type === 'narration') {
       patch({ type, speaker: line.speaker || '旁白' });
+    } else if (type === 'gameplay') {
+      patch({ type, gameplay: line.gameplay || (emptyGameplay('battle') as Gameplay) });
     } else {
       patch({ type });
     }
@@ -431,7 +439,9 @@ export function LineEditor({
         </div>
       </div>
 
-      {line.type === 'audio' ? (
+      {line.type === 'gameplay' ? (
+        <GameplayLineEditor line={line} patch={patch} />
+      ) : line.type === 'audio' ? (
         <div className="mt-1.5 space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <input

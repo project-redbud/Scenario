@@ -1,4 +1,4 @@
-export type LineType = 'stage' | 'action' | 'dialogue' | 'narration' | 'audio';
+export type LineType = 'stage' | 'action' | 'dialogue' | 'narration' | 'audio' | 'gameplay';
 
 export interface ScriptLine {
   id: string;
@@ -10,6 +10,8 @@ export interface ScriptLine {
   text: string;
   /** 音频行：音频地址（/api/audio/xxx 或外链）；留空表示只写提示、不绑定文件 */
   src?: string;
+  /** 玩法行：类型 + 参数，一场里可以出现多次，中间可穿插对话 */
+  gameplay?: Gameplay;
 }
 
 export interface Beat {
@@ -29,7 +31,7 @@ export type GameplayKind =
   | 'maze'
   | 'inquiry';
 
-/** 场景的玩法卡：一场一种玩法，字段随类型变化 */
+/** 玩法块：类型 + 参数，字段随类型变化 */
 export interface Gameplay {
   kind: GameplayKind;
   /** 卡片标题 / 关卡名，可留空 */
@@ -45,7 +47,6 @@ export interface Scene {
   time: string;
   summary: string;
   cast: string[];
-  gameplay?: Gameplay;
   beats: Beat[];
 }
 

@@ -6,14 +6,26 @@
 const uid = (prefix) =>
   prefix + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
 
-import { GAMEPLAY_BY_KEY } from './gameplay.js';
+import { GAMEPLAY_BY_KEY, gameplaySignature, gameplaySummary } from './gameplay.js';
 
 const SEP = '\u0001';
 
 const lineKey = (line) =>
-  [line.type, line.speaker, line.display, line.cue, line.text, line.src || ''].join(SEP);
+  [
+    line.type,
+    line.speaker,
+    line.display,
+    line.cue,
+    line.text,
+    line.src || '',
+    gameplaySignature(line.gameplay),
+  ].join(SEP);
 
 const beatKey = (beat) => (beat.title || '').trim();
+
+/** 一行摘要：玩法行没有正文，用玩法类型 + 标题 */
+const lineBrief = (line) =>
+  line.type === 'gameplay' ? gameplaySummary(line.gameplay) : line.text || line.cue || '';
 
 
 
@@ -103,15 +115,6 @@ export function mergeSceneText(oldScene, nextScene) {
   };
   const changes = [];
   const metaChanges = [];
-  const gameplayKey = (gameplay) =>
-    gameplay && GAMEPLAY_BY_KEY[gameplay.kind]
-      ? [gameplay.kind, gameplay.title || '', ...Object.keys(gameplay.params || {}).sort().map((key) => `${key}=${gameplay.params[key]}`)].join('|')
-      : '';
-  const gameplayText = (gameplay) => {
-    const type = gameplay && GAMEPLAY_BY_KEY[gameplay.kind];
-    if (!type) return '—';
-    return gameplay.title ? `${type.label} · ${gameplay.title}` : type.label;
-  };
   const pushMeta = (label, from, to) => {
     if ((from || '') !== (to || '')) metaChanges.push({ label, from: from || '—', to: to || '—' });
   };
@@ -120,31 +123,6 @@ export function mergeSceneText(oldScene, nextScene) {
   pushMeta('时间', oldScene.time, nextScene.time);
   pushMeta('地点', oldScene.location, nextScene.location);
   pushMeta('备注', oldScene.summary, nextScene.summary);
-
-  const oldGameplay = oldScene.gameplay;
-  const newGameplay = nextScene.gameplay;
-  if (gameplayKey(oldGameplay) !== gameplayKey(newGameplay)) {
-    const oldType = oldGameplay && GAMEPLAY_BY_KEY[oldGameplay.kind];
-    const newType = newGameplay && GAMEPLAY_BY_KEY[newGameplay.kind];
-    if (!oldType || !newType || oldGameplay.kind !== newGameplay.kind) {
-      pushMeta('玩法', gameplayText(oldGameplay), gameplayText(newGameplay));
-    } else {
-      if ((oldGameplay.title || '') !== (newGameplay.title || '')) {
-        metaChanges.push({
-          label: '玩法标题',
-          from: oldGameplay.title || '—',
-          to: newGameplay.title || '—',
-        });
-      }
-      for (const field of newType.fields) {
-        const before = String(oldGameplay.params?.[field.key] || '').trim();
-        const after = String(newGameplay.params?.[field.key] || '').trim();
-        if (before !== after) {
-          metaChanges.push({ label: `玩法·${field.label}`, from: before || '—', to: after || '—' });
-        }
-      }
-    }
-  }
 
   const oldCast = new Set(oldScene.cast || []);
   const newCast = new Set(nextScene.cast || []);
@@ -168,7 +146,7 @@ export function mergeSceneText(oldScene, nextScene) {
       stats.beatsAdded += 1;
       for (const line of beat.lines || []) {
         stats.added += 1;
-        changes.push({ kind: 'added', beat: beatTitle, text: line.text || line.cue || '' });
+        changes.push({ kind: 'added', beat: beatTitle, text: lineBrief(line) });
       }
       return {
         ...beat,
@@ -191,7 +169,7 @@ export function mergeSceneText(oldScene, nextScene) {
       const oldLineIndex = pairByNewLine.get(lineIndex);
       if (oldLineIndex === undefined) {
         stats.added += 1;
-        changes.push({ kind: 'added', beat: beatTitle, text: line.text || line.cue || '' });
+        changes.push({ kind: 'added', beat: beatTitle, text: lineBrief(line) });
         return { ...line, id: uid('l') };
       }
       const oldLine = oldLines[oldLineIndex];
@@ -202,8 +180,8 @@ export function mergeSceneText(oldScene, nextScene) {
         changes.push({
           kind: 'changed',
           beat: beatTitle,
-          text: line.text || line.cue || '',
-          prevText: oldLine.text || oldLine.cue || '',
+          text: lineBrief(line),
+          prevText: lineBrief(oldLine),
         });
       }
       return { ...line, id: oldLine.id };
@@ -212,7 +190,7 @@ export function mergeSceneText(oldScene, nextScene) {
     for (const oldIndex of lineAlign.oldOnly) {
       stats.removed += 1;
       const line = oldLines[oldIndex];
-      changes.push({ kind: 'removed', beat: beatTitle, text: line.text || line.cue || '' });
+      changes.push({ kind: 'removed', beat: beatTitle, text: lineBrief(line) });
     }
 
     return { ...beat, id: oldBeat.id, lines };
@@ -226,7 +204,7 @@ export function mergeSceneText(oldScene, nextScene) {
       changes.push({
         kind: 'removed',
         beat: beat.title || '未命名分镜',
-        text: line.text || line.cue || '',
+        text: lineBrief(line),
       });
     }
   }

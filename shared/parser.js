@@ -44,8 +44,8 @@ const ALIAS_RE = /^【(?:显示|代称|别名)\s*[:：]\s*([^】]+)】\s*/;
 const AUDIO_RE = /^[[【]\s*音频\s*[\]】]\s*(.*)$/;
 const AUDIO_SRC_RE = /\s*(?:→|->)\s*(\S+)\s*$/;
 const AUDIO_SRC_LIKE = /^(https?:\/\/|\/api\/audio\/|\/|\.\.?\/)/i;
-/** 玩法卡：玩法：战斗（天台遭遇） / 玩法胜利条件：击败全部敌人 */
-const GAMEPLAY_RE = /^玩法\s*[:：]\s*(.*)$/;
+/** 玩法行：[玩法] 战斗（天台遭遇），后面可跟「玩法胜利条件：…」字段行 */
+const GAMEPLAY_LINE_RE = /^[[【]\s*玩法\s*[\]】]\s*(.*)$/;
 const GAMEPLAY_FIELD_RE = /^玩法([^:：]{1,8})\s*[:：]\s*(.*)$/;
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -191,6 +191,8 @@ export function parseScript(text, options = {}) {
 
   /** @type {any} */
   let current = null;
+  /** 最近一条玩法行，后续「玩法字段：」都挂在它下面 */
+  let lastGameplay = null;
   const scenes = [];
   const castRoles = new Map();
   const castIdentities = new Map();
@@ -206,7 +208,6 @@ export function parseScript(text, options = {}) {
       time: t.time || '',
       summary: '',
       cast: [],
-      gameplay: null,
       explicit: false,
       groups: [{ title: '', lines: [] }],
     };
@@ -256,6 +257,28 @@ export function parseScript(text, options = {}) {
       text: body,
       ...(src ? { src } : {}),
     });
+  }
+
+  /** [玩法] 战斗（天台遭遇） */
+  function handleGameplay(raw) {
+    const body = String(raw || '').trim();
+    const matched = body.match(/^(.+?)(?:[（(](.+?)[）)])?$/);
+    const type = matched ? GAMEPLAY_BY_LABEL[matched[1].trim()] : null;
+    if (!type) {
+      warnings.push(`未知的玩法类型「${body}」，已忽略`);
+      return;
+    }
+    const line = {
+      id: nextLineId('l'),
+      type: 'gameplay',
+      speaker: '',
+      display: '',
+      cue: '',
+      text: '',
+      gameplay: { kind: type.key, title: (matched[2] || '').trim(), params: {} },
+    };
+    pushLine(line);
+    lastGameplay = line;
   }
 
   function handleParagraph(raw, display = '') {
@@ -328,7 +351,7 @@ export function parseScript(text, options = {}) {
       cast: current.cast.slice(),
       beats: built,
     };
-    if (current.gameplay) scene.gameplay = current.gameplay;
+
     scenes.push(scene);
     current = null;
   }
@@ -350,7 +373,13 @@ export function parseScript(text, options = {}) {
       if (!line) continue;
     }
 
-    let m = line.match(AUDIO_RE);
+    let m = line.match(GAMEPLAY_LINE_RE);
+    if (m) {
+      handleGameplay(m[1]);
+      continue;
+    }
+
+    m = line.match(AUDIO_RE);
     if (m) {
       handleAudio(m[1]);
       continue;
@@ -393,37 +422,23 @@ export function parseScript(text, options = {}) {
     }
 
     m = line.match(GAMEPLAY_FIELD_RE);
-    if (m && current && current.gameplay) {
+    if (m) {
+      if (!lastGameplay) {
+        warnings.push(`玩法字段「${m[1].trim()}」前面没有 [玩法] 行，已忽略`);
+        continue;
+      }
       const label = m[1].trim();
       const value = m[2].trim();
       if (label === '标题' || label === '名称') {
-        current.gameplay.title = value;
+        lastGameplay.gameplay.title = value;
       } else {
-        const field = gameplayFieldByLabel(current.gameplay.kind, label);
+        const field = gameplayFieldByLabel(lastGameplay.gameplay.kind, label);
         if (field) {
-          const prev = current.gameplay.params[field.key] || '';
-          current.gameplay.params[field.key] = prev ? `${prev}\n${value}` : value;
+          const prev = lastGameplay.gameplay.params[field.key] || '';
+          lastGameplay.gameplay.params[field.key] = prev ? `${prev}\n${value}` : value;
         } else {
           warnings.push(`未知的玩法字段「${label}」，已忽略`);
         }
-      }
-      continue;
-    }
-
-    m = line.match(GAMEPLAY_RE);
-    if (m) {
-      if (!current) startScene('');
-      const body = m[1].trim();
-      const matchedType = body.match(/^(.+?)(?:[（(](.+?)[）)])?$/);
-      const type = matchedType ? GAMEPLAY_BY_LABEL[matchedType[1].trim()] : null;
-      if (type) {
-        current.gameplay = {
-          kind: type.key,
-          title: (matchedType[2] || '').trim(),
-          params: {},
-        };
-      } else {
-        warnings.push(`未知的玩法类型「${body}」，已忽略`);
       }
       continue;
     }
@@ -546,23 +561,21 @@ export function serializeScene(scene, options = {}) {
     out.push(`人物：${items.join('、')}`);
   }
 
-  if (scene.gameplay && GAMEPLAY_BY_KEY[scene.gameplay.kind]) {
-    const type = GAMEPLAY_BY_KEY[scene.gameplay.kind];
-    out.push(`玩法：${type.label}${scene.gameplay.title ? `（${scene.gameplay.title}）` : ''}`);
-    for (const item of type.fields) {
-      const value = String(scene.gameplay.params?.[item.key] || '').trim();
-      if (!value) continue;
-      // 多行值拆成多行同前缀，解析时再拼回去
-      for (const piece of value.split(/\r?\n/)) {
-        out.push(`玩法${item.label}：${piece}`);
-      }
-    }
-  }
-  out.push('');
-
   (scene.beats || []).forEach((beat, index) => {
     out.push(`--- ${beat.title || `分镜 ${pad2(index + 1)}`}`);
-    for (const line of beat.lines || []) out.push(serializeLine(line));
+    for (const line of beat.lines || []) {
+      if (line.type === 'gameplay' && line.gameplay && GAMEPLAY_BY_KEY[line.gameplay.kind]) {
+        const type = GAMEPLAY_BY_KEY[line.gameplay.kind];
+        out.push(`[玩法] ${type.label}${line.gameplay.title ? `（${line.gameplay.title}）` : ''}`);
+        for (const item of type.fields) {
+          const value = String(line.gameplay.params?.[item.key] || '').trim();
+          if (!value) continue;
+          for (const piece of value.split(/\r?\n/)) out.push(`玩法${item.label}：${piece}`);
+        }
+      } else {
+        out.push(serializeLine(line));
+      }
+    }
     out.push('');
   });
 

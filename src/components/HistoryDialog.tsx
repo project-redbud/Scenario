@@ -5,7 +5,8 @@ import { fetchBackup, fetchBackups, restoreBackup, type BackupInfo } from '../li
 import { diffScripts, inlineDiff, type ChangeKind, type LineDiff, type ScriptDiff } from '../lib/diff';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
-import type { LineType, Script } from '../types';
+import type { Gameplay, LineType, Script } from '../types';
+import { gameplayDiffText, gameplaySummary } from '../../shared/gameplay.js';
 import { cn, scriptStats } from '../lib/utils';
 import { Button, Chip, Modal, ModalHeader, useToast } from './ui';
 
@@ -19,6 +20,7 @@ interface Preview {
 type Mode = 'preview' | 'diff';
 
 const TYPE_LABEL: Record<LineType, string> = {
+  gameplay: '玩法',
   dialogue: '台词',
   action: '动作',
   narration: '旁白',
@@ -85,7 +87,8 @@ function Inline({ before, after }: { before: string; after: string }) {
   );
 }
 
-function lineBody(line: { speaker: string; cue: string; text: string }): string {
+function lineBody(line: { speaker: string; cue: string; text: string; gameplay?: Gameplay }): string {
+  if (line.gameplay) return gameplaySummary(line.gameplay) || '玩法';
   const body = line.text || '';
   const cue = line.cue ? `（${line.cue}）` : '';
   return `${cue}${body}`;
@@ -146,6 +149,11 @@ function DiffLine({ item }: { item: LineDiff }) {
             {item.fields.includes('src') ? (
               <span className="text-[10.5px] text-ink-4">
                 音频：<span className="line-through">{prev.src || '未绑定'}</span> → {next.src || '未绑定'}
+              </span>
+            ) : null}
+            {item.fields.includes('gameplay') ? (
+              <span className="text-[10.5px] text-ink-4">
+                玩法：{gameplayDiffText(prev.gameplay, next.gameplay)}
               </span>
             ) : null}
           </div>

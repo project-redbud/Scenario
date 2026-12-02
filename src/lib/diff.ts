@@ -1,6 +1,7 @@
 import type { Beat, Scene, Script, ScriptLine } from '../types';
+import { gameplaySignature } from '../../shared/gameplay.js';
 
-export type LineField = 'type' | 'speaker' | 'display' | 'cue' | 'text' | 'src';
+export type LineField = 'type' | 'speaker' | 'display' | 'cue' | 'text' | 'src' | 'gameplay';
 export type ChangeKind = 'added' | 'removed' | 'changed' | 'same';
 
 export interface LineDiff {
@@ -54,6 +55,7 @@ const FIELD_LABEL: Record<LineField, string> = {
   cue: '括注',
   text: '正文',
   src: '音频',
+  gameplay: '玩法',
 };
 
 export const LINE_FIELD_LABEL = FIELD_LABEL;
@@ -66,6 +68,7 @@ function diffLine(prev: ScriptLine, next: ScriptLine): LineDiff | null {
   if ((prev.cue || '') !== (next.cue || '')) fields.push('cue');
   if ((prev.text || '') !== (next.text || '')) fields.push('text');
   if ((prev.src || '') !== (next.src || '')) fields.push('src');
+  if (gameplaySignature(prev.gameplay) !== gameplaySignature(next.gameplay)) fields.push('gameplay');
   if (fields.length === 0) return null;
   return { id: next.id, kind: 'changed', prev, next, fields };
 }
