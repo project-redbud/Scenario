@@ -1,5 +1,6 @@
 import type { Scene } from '../types';
 import { mergeSceneText as mergeSceneTextImpl } from '../../shared/scene-merge.js';
+import { GAMEPLAY_BY_KEY } from '../../shared/gameplay.js';
 
 export interface SceneMergeStats {
   added: number;
@@ -39,4 +40,12 @@ export interface SceneMergeResult {
  */
 export function mergeSceneText(oldScene: Scene, nextScene: Scene): SceneMergeResult {
   return mergeSceneTextImpl(oldScene, nextScene) as SceneMergeResult;
+}
+
+/** 玩法卡摘要，用于「属性变化」展示 */
+export function gameplayLabelOf(gameplay?: Scene['gameplay']): string {
+  if (!gameplay) return '—';
+  const type = GAMEPLAY_BY_KEY[gameplay.kind];
+  if (!type) return '—';
+  return gameplay.title ? `${type.label} · ${gameplay.title}` : type.label;
 }

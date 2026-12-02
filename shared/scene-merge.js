@@ -6,6 +6,8 @@
 const uid = (prefix) =>
   prefix + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-3);
 
+import { GAMEPLAY_BY_KEY } from './gameplay.js';
+
 const SEP = '\u0001';
 
 const lineKey = (line) =>
@@ -101,6 +103,15 @@ export function mergeSceneText(oldScene, nextScene) {
   };
   const changes = [];
   const metaChanges = [];
+  const gameplayKey = (gameplay) =>
+    gameplay && GAMEPLAY_BY_KEY[gameplay.kind]
+      ? [gameplay.kind, gameplay.title || '', ...Object.keys(gameplay.params || {}).sort().map((key) => `${key}=${gameplay.params[key]}`)].join('|')
+      : '';
+  const gameplayText = (gameplay) => {
+    const type = gameplay && GAMEPLAY_BY_KEY[gameplay.kind];
+    if (!type) return '—';
+    return gameplay.title ? `${type.label} · ${gameplay.title}` : type.label;
+  };
   const pushMeta = (label, from, to) => {
     if ((from || '') !== (to || '')) metaChanges.push({ label, from: from || '—', to: to || '—' });
   };
@@ -109,6 +120,31 @@ export function mergeSceneText(oldScene, nextScene) {
   pushMeta('时间', oldScene.time, nextScene.time);
   pushMeta('地点', oldScene.location, nextScene.location);
   pushMeta('备注', oldScene.summary, nextScene.summary);
+
+  const oldGameplay = oldScene.gameplay;
+  const newGameplay = nextScene.gameplay;
+  if (gameplayKey(oldGameplay) !== gameplayKey(newGameplay)) {
+    const oldType = oldGameplay && GAMEPLAY_BY_KEY[oldGameplay.kind];
+    const newType = newGameplay && GAMEPLAY_BY_KEY[newGameplay.kind];
+    if (!oldType || !newType || oldGameplay.kind !== newGameplay.kind) {
+      pushMeta('玩法', gameplayText(oldGameplay), gameplayText(newGameplay));
+    } else {
+      if ((oldGameplay.title || '') !== (newGameplay.title || '')) {
+        metaChanges.push({
+          label: '玩法标题',
+          from: oldGameplay.title || '—',
+          to: newGameplay.title || '—',
+        });
+      }
+      for (const field of newType.fields) {
+        const before = String(oldGameplay.params?.[field.key] || '').trim();
+        const after = String(newGameplay.params?.[field.key] || '').trim();
+        if (before !== after) {
+          metaChanges.push({ label: `玩法·${field.label}`, from: before || '—', to: after || '—' });
+        }
+      }
+    }
+  }
 
   const oldCast = new Set(oldScene.cast || []);
   const newCast = new Set(nextScene.cast || []);

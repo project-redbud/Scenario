@@ -18,6 +18,8 @@
  * 没有显式 `---` 时，按"台词后接动作断句"的规则自动切分镜。
  */
 
+import { GAMEPLAY_BY_KEY, GAMEPLAY_BY_LABEL, gameplayFieldByLabel } from './gameplay.js';
+
 export const NARRATOR_LABELS = ['旁白', '画外音', '独白', '心声', 'VO'];
 
 export const CHARACTER_COLORS = [
@@ -42,6 +44,9 @@ const ALIAS_RE = /^【(?:显示|代称|别名)\s*[:：]\s*([^】]+)】\s*/;
 const AUDIO_RE = /^[[【]\s*音频\s*[\]】]\s*(.*)$/;
 const AUDIO_SRC_RE = /\s*(?:→|->)\s*(\S+)\s*$/;
 const AUDIO_SRC_LIKE = /^(https?:\/\/|\/api\/audio\/|\/|\.\.?\/)/i;
+/** 玩法卡：玩法：战斗（天台遭遇） / 玩法胜利条件：击败全部敌人 */
+const GAMEPLAY_RE = /^玩法\s*[:：]\s*(.*)$/;
+const GAMEPLAY_FIELD_RE = /^玩法([^:：]{1,8})\s*[:：]\s*(.*)$/;
 
 const pad2 = (n) => String(n).padStart(2, '0');
 
@@ -201,6 +206,7 @@ export function parseScript(text, options = {}) {
       time: t.time || '',
       summary: '',
       cast: [],
+      gameplay: null,
       explicit: false,
       groups: [{ title: '', lines: [] }],
     };
@@ -322,6 +328,7 @@ export function parseScript(text, options = {}) {
       cast: current.cast.slice(),
       beats: built,
     };
+    if (current.gameplay) scene.gameplay = current.gameplay;
     scenes.push(scene);
     current = null;
   }
@@ -382,6 +389,42 @@ export function parseScript(text, options = {}) {
         }
         known.add(p.name);
       });
+      continue;
+    }
+
+    m = line.match(GAMEPLAY_FIELD_RE);
+    if (m && current && current.gameplay) {
+      const label = m[1].trim();
+      const value = m[2].trim();
+      if (label === '标题' || label === '名称') {
+        current.gameplay.title = value;
+      } else {
+        const field = gameplayFieldByLabel(current.gameplay.kind, label);
+        if (field) {
+          const prev = current.gameplay.params[field.key] || '';
+          current.gameplay.params[field.key] = prev ? `${prev}\n${value}` : value;
+        } else {
+          warnings.push(`未知的玩法字段「${label}」，已忽略`);
+        }
+      }
+      continue;
+    }
+
+    m = line.match(GAMEPLAY_RE);
+    if (m) {
+      if (!current) startScene('');
+      const body = m[1].trim();
+      const matchedType = body.match(/^(.+?)(?:[（(](.+?)[）)])?$/);
+      const type = matchedType ? GAMEPLAY_BY_LABEL[matchedType[1].trim()] : null;
+      if (type) {
+        current.gameplay = {
+          kind: type.key,
+          title: (matchedType[2] || '').trim(),
+          params: {},
+        };
+      } else {
+        warnings.push(`未知的玩法类型「${body}」，已忽略`);
+      }
       continue;
     }
 
@@ -501,6 +544,19 @@ export function serializeScene(scene, options = {}) {
       return inside ? `${name}（${inside}）` : name;
     });
     out.push(`人物：${items.join('、')}`);
+  }
+
+  if (scene.gameplay && GAMEPLAY_BY_KEY[scene.gameplay.kind]) {
+    const type = GAMEPLAY_BY_KEY[scene.gameplay.kind];
+    out.push(`玩法：${type.label}${scene.gameplay.title ? `（${scene.gameplay.title}）` : ''}`);
+    for (const item of type.fields) {
+      const value = String(scene.gameplay.params?.[item.key] || '').trim();
+      if (!value) continue;
+      // 多行值拆成多行同前缀，解析时再拼回去
+      for (const piece of value.split(/\r?\n/)) {
+        out.push(`玩法${item.label}：${piece}`);
+      }
+    }
   }
   out.push('');
 

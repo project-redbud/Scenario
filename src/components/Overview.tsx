@@ -4,6 +4,7 @@ import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
 import { characterByName, cn, formatDate, pad2, primaryRole, rankCharacters, sceneStats, scriptStats, tint } from '../lib/utils';
 import { Avatar, Button, Chip, IconButton } from './ui';
+import { GAMEPLAY_BY_KEY } from '../../shared/gameplay.js';
 
 export function Overview({
   onImport,
@@ -258,6 +259,18 @@ export function Overview({
                     {scene.time ? (
                       <span className="shrink-0 font-mono text-[9.5px] tracking-wide text-ink-4">
                         {scene.time}
+                      </span>
+                    ) : null}
+                    {scene.gameplay && GAMEPLAY_BY_KEY[scene.gameplay.kind] ? (
+                      <span
+                        className="shrink-0 rounded-full px-1.5 py-[1px] font-mono text-[8.5px] tracking-wide"
+                        style={{
+                          background: tint(GAMEPLAY_BY_KEY[scene.gameplay.kind].color, 0.11),
+                          color: GAMEPLAY_BY_KEY[scene.gameplay.kind].color,
+                        }}
+                      >
+                        {GAMEPLAY_BY_KEY[scene.gameplay.kind].label}
+                        {scene.gameplay.title ? ` · ${scene.gameplay.title}` : ''}
                       </span>
                     ) : null}
                   </div>

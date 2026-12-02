@@ -13,6 +13,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { CHARACTER_COLORS, serializeScript } from './shared/parser.js';
+import { GAMEPLAY_BY_KEY } from './shared/gameplay.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(ROOT, 'dist');
@@ -671,6 +672,18 @@ function migrateScript(input) {
   };
 }
 
+function normalizeGameplay(input) {
+  if (!input || typeof input !== 'object') return null;
+  const type = GAMEPLAY_BY_KEY[asText(input.kind, 24)];
+  if (!type) return null;
+  const params = {};
+  for (const field of type.fields) {
+    const value = asText(input.params?.[field.key], 3000).trim();
+    if (value) params[field.key] = value;
+  }
+  return { kind: type.key, title: asText(input.title, 120).trim(), params };
+}
+
 function normalizeScript(input) {
   if (!input || typeof input !== 'object' || !Array.isArray(input.scenes)) {
     throw new HttpError(400, '剧本数据格式不正确：缺少 scenes 数组');
@@ -705,6 +718,8 @@ function normalizeScript(input) {
       }),
     }));
 
+    const gameplay = normalizeGameplay(scene?.gameplay);
+
     return {
       id: asText(scene?.id, 64) || newId('s'),
       title: asText(scene?.title, 120) || '未命名场景',
@@ -714,6 +729,7 @@ function normalizeScript(input) {
       cast: Array.isArray(scene?.cast)
         ? [...new Set(scene.cast.map((n) => asText(n, 60)).filter(Boolean))]
         : [],
+      ...(gameplay ? { gameplay } : {}),
       beats: beats.length ? beats : [{ id: newId('b'), title: '', lines: [] }],
     };
   });

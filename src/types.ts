@@ -18,6 +18,26 @@ export interface Beat {
   lines: ScriptLine[];
 }
 
+export type GameplayKind =
+  | 'sandbox'
+  | 'scene'
+  | 'battle'
+  | 'boss'
+  | 'prepare'
+  | 'craft'
+  | 'arena'
+  | 'maze'
+  | 'inquiry';
+
+/** 场景的玩法卡：一场一种玩法，字段随类型变化 */
+export interface Gameplay {
+  kind: GameplayKind;
+  /** 卡片标题 / 关卡名，可留空 */
+  title: string;
+  /** 类型专属字段，key 见 shared/gameplay.js */
+  params: Record<string, string>;
+}
+
 export interface Scene {
   id: string;
   title: string;
@@ -25,6 +45,7 @@ export interface Scene {
   time: string;
   summary: string;
   cast: string[];
+  gameplay?: Gameplay;
   beats: Beat[];
 }
 
