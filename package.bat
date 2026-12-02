@@ -95,6 +95,8 @@ copy /y "scripts\sample-script.txt" "%OUT%\scripts\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "mcp\server.mjs" "%OUT%\mcp\" >nul
 if errorlevel 1 goto :copyfail
+copy /y "mcp\config.example.json" "%OUT%\mcp\" >nul
+if errorlevel 1 goto :copyfail
 copy /y "README.md" "%OUT%\" >nul
 
 (
