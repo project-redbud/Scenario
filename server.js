@@ -702,10 +702,11 @@ function normalizeScript(input) {
       id: asText(beat?.id, 64) || newId('b'),
       title: asText(beat?.title, 120),
       lines: (Array.isArray(beat?.lines) ? beat.lines : []).map((line) => {
-        const type = ['stage', 'action', 'dialogue', 'narration', 'audio'].includes(line?.type)
+        const type = ['stage', 'action', 'dialogue', 'narration', 'audio', 'gameplay'].includes(line?.type)
           ? line.type
           : 'action';
         const src = asText(line?.src, 600).trim();
+        const gameplay = type === 'gameplay' ? normalizeGameplay(line?.gameplay) : null;
         return {
           id: asText(line?.id, 64) || newId('l'),
           type,
@@ -714,11 +715,10 @@ function normalizeScript(input) {
           cue: asText(line?.cue, 2000),
           text: asText(line?.text, 8000),
           ...(src ? { src } : {}),
+          ...(gameplay ? { gameplay } : {}),
         };
       }),
     }));
-
-    const gameplay = normalizeGameplay(scene?.gameplay);
 
     return {
       id: asText(scene?.id, 64) || newId('s'),
@@ -729,7 +729,6 @@ function normalizeScript(input) {
       cast: Array.isArray(scene?.cast)
         ? [...new Set(scene.cast.map((n) => asText(n, 60)).filter(Boolean))]
         : [],
-      ...(gameplay ? { gameplay } : {}),
       beats: beats.length ? beats : [{ id: newId('b'), title: '', lines: [] }],
     };
   });
