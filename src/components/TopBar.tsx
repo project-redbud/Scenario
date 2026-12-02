@@ -53,7 +53,7 @@ interface Props {
   onOpenExport: () => void;
   onOpenHistory?: () => void;
   onArchiveScript?: () => void;
-  onCreateScript?: () => void;
+  onAddScene?: () => void;
   onPrint?: () => void;
   onMoveScript?: () => void;
   onCopyScript?: () => void;
@@ -83,7 +83,7 @@ export function TopBar({
   onOpenExport,
   onOpenHistory,
   onArchiveScript,
-  onCreateScript,
+  onAddScene,
   onPrint,
   onMoveScript,
   onCopyScript,
@@ -163,13 +163,13 @@ export function TopBar({
   };
 
   const settingsItems = [
-    onOpenScriptSettings && script
+    script && onOpenScriptSettings
       ? { icon: <FileText size={13} />, label: '剧本设置', action: onOpenScriptSettings }
       : null,
-    onOpenProjectSettings
+    !script && onOpenProjectSettings
       ? { icon: <Settings2 size={13} />, label: '项目设置', action: onOpenProjectSettings }
       : null,
-    onOpenSiteSettings
+    !script && onOpenSiteSettings
       ? { icon: <Settings2 size={13} />, label: '站点设置', action: onOpenSiteSettings }
       : null,
   ].filter(Boolean) as Array<{ icon: ReactNode; label: string; action: () => void }>;
@@ -332,16 +332,19 @@ export function TopBar({
             </IconButton>
             {menuOpen ? (
               <div className="anim-pop absolute right-0 top-9 w-[204px] overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-[0_16px_50px_-16px_rgba(15,14,10,0.3)]">
-                {onCreateScript ? (
-                  <MenuItem
-                    icon={<FilePlus2 size={13} />}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onCreateScript();
-                    }}
-                  >
-                    新增剧本…
-                  </MenuItem>
+                {script && onAddScene ? (
+                  <>
+                    <MenuItem
+                      icon={<FilePlus2 size={13} />}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onAddScene();
+                      }}
+                    >
+                      新增场次…
+                    </MenuItem>
+                    <div className="my-1 h-px bg-line" />
+                  </>
                 ) : null}
 
                 {settingsItems.map((item) => (
@@ -357,19 +360,22 @@ export function TopBar({
                   </MenuItem>
                 ))}
 
-                {script && onArchiveScript ? (
-                  <MenuItem
-                    icon={<Archive size={13} />}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onArchiveScript();
-                    }}
-                  >
-                    归档剧本…
-                  </MenuItem>
+                {script ? (
+                  <div className="lg:hidden">
+                    <div className="my-1 h-px bg-line" />
+                    <MenuItem
+                      icon={spoilerGuard ? <EyeOff size={13} /> : <Eye size={13} />}
+                      onClick={() => {
+                        toggleSpoilerGuard();
+                        setMenuOpen(false);
+                      }}
+                    >
+                      {spoilerGuard ? '关闭防剧透' : '开启防剧透'}
+                    </MenuItem>
+                  </div>
                 ) : null}
 
-                {script ? (
+                {script && editing ? (
                   <>
                     <div className="my-1 h-px bg-line" />
                     <MenuItem
@@ -392,15 +398,12 @@ export function TopBar({
                     >
                       重做
                     </MenuItem>
-                    <MenuItem
-                      icon={spoilerGuard ? <EyeOff size={13} /> : <Eye size={13} />}
-                      onClick={() => {
-                        toggleSpoilerGuard();
-                        setMenuOpen(false);
-                      }}
-                    >
-                      {spoilerGuard ? '关闭防剧透' : '开启防剧透'}
-                    </MenuItem>
+                  </>
+                ) : null}
+
+                {script ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
                     <MenuItem
                       icon={<Download size={13} />}
                       onClick={() => {
@@ -421,33 +424,6 @@ export function TopBar({
                         打印 / 另存 PDF…
                       </MenuItem>
                     ) : null}
-                    {onMoveScript || onCopyScript ? (
-                      <>
-                        <div className="my-1 h-px bg-line" />
-                        {onMoveScript ? (
-                          <MenuItem
-                            icon={<FolderInput size={13} />}
-                            onClick={() => {
-                              setMenuOpen(false);
-                              onMoveScript();
-                            }}
-                          >
-                            移动到项目…
-                          </MenuItem>
-                        ) : null}
-                        {onCopyScript ? (
-                          <MenuItem
-                            icon={<Copy size={13} />}
-                            onClick={() => {
-                              setMenuOpen(false);
-                              onCopyScript();
-                            }}
-                          >
-                            创建副本
-                          </MenuItem>
-                        ) : null}
-                      </>
-                    ) : null}
                     {onOpenHistory ? (
                       <MenuItem
                         icon={<History size={13} />}
@@ -459,13 +435,56 @@ export function TopBar({
                         历史版本…
                       </MenuItem>
                     ) : null}
+                  </>
+                ) : null}
+
+                {script ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
+                    {onMoveScript ? (
+                      <MenuItem
+                        icon={<FolderInput size={13} />}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onMoveScript();
+                        }}
+                      >
+                        移动到项目…
+                      </MenuItem>
+                    ) : null}
+                    {onCopyScript ? (
+                      <MenuItem
+                        icon={<Copy size={13} />}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onCopyScript();
+                        }}
+                      >
+                        创建副本
+                      </MenuItem>
+                    ) : null}
                     <MenuItem icon={<RotateCcw size={13} />} onClick={() => void handleReload()}>
                       从磁盘重新载入
                     </MenuItem>
                   </>
                 ) : null}
 
-                {onExportBackup ? (
+                {script && onArchiveScript ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
+                    <MenuItem
+                      icon={<Archive size={13} />}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onArchiveScript();
+                      }}
+                    >
+                      归档剧本…
+                    </MenuItem>
+                  </>
+                ) : null}
+
+                {!script && onExportBackup ? (
                   <>
                     <div className="my-1 h-px bg-line" />
                     <MenuItem
@@ -480,10 +499,19 @@ export function TopBar({
                   </>
                 ) : null}
 
-                <div className="my-1 h-px bg-line" />
-                <MenuItem icon={<LogOut size={13} />} onClick={() => void handleLogout()} danger>
-                  退出登录
-                </MenuItem>
+                {!script ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
+                    <MenuItem
+                      icon={<LogOut size={13} />}
+                      onClick={() => void handleLogout()}
+                      danger
+                    >
+                      退出登录
+                    </MenuItem>
+                  </>
+                ) : null}
+
                 {script ? (
                   <div className="px-2.5 pb-1.5 pt-2 text-[10px] leading-relaxed text-ink-4">
                     更新于{' '}
@@ -542,12 +570,14 @@ function MenuItem({
   children,
   danger,
   disabled,
+  className,
 }: {
   icon: ReactNode;
   onClick: () => void;
   children: ReactNode;
   danger?: boolean;
   disabled?: boolean;
+  className?: string;
 }) {
   return (
     <button
@@ -557,6 +587,7 @@ function MenuItem({
       className={cn(
         'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors disabled:pointer-events-none disabled:opacity-40',
         danger ? 'text-danger hover:bg-danger/10' : 'text-ink-2 hover:bg-ink/5 hover:text-ink',
+        className,
       )}
     >
       {icon}

@@ -22,6 +22,7 @@ import { CreateDialog } from './components/CreateDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { ImportDialog } from './components/ImportDialog';
+import { AddSceneDialog } from './components/AddSceneDialog';
 import { LoginScreen } from './components/Login';
 import { MoveScriptDialog } from './components/MoveScriptDialog';
 import { Overview } from './components/Overview';
@@ -251,6 +252,11 @@ function Shell({
   const [editing, setEditing] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [addSceneOpen, setAddSceneOpen] = useState(false);
+  const addSceneAnchor =
+    route.name === 'script' && route.view === 'scene' && route.sceneId
+      ? script?.scenes.find((scene) => scene.id === route.sceneId)
+      : undefined;
   const [exportOpen, setExportOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -510,10 +516,8 @@ function Shell({
           scriptId && createProjectId ? () => setMoveOpen(true) : undefined
         }
         onCopyScript={scriptId ? () => void handleCopy() : undefined}
+        onAddScene={scriptId ? () => setAddSceneOpen(true) : undefined}
         onExportBackup={() => void handleBackup()}
-        onCreateScript={
-          scriptId && createProjectId ? openCreateScript : undefined
-        }
         onOpenMenu={() => setMenuOpen(true)}
         onOpenScriptSettings={scriptId ? () => setSettingsOpen(true) : undefined}
         onOpenProjectSettings={
@@ -580,8 +584,8 @@ function Shell({
                 {route.view === 'overview' ? (
                   <Overview
                     onImport={() => setImportOpen(true)}
-                    onCreateScript={openCreateScript}
                     onToggleEdit={startEditing}
+                    editing={editing}
                   />
                 ) : null}
                 {route.view === 'characters' ? <CharactersView editing={editing} /> : null}
@@ -609,6 +613,12 @@ function Shell({
 
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <AddSceneDialog
+        open={addSceneOpen}
+        afterSceneId={addSceneAnchor?.id}
+        afterSceneTitle={addSceneAnchor?.title}
+        onClose={() => setAddSceneOpen(false)}
+      />
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} />
 

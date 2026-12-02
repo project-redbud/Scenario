@@ -1,20 +1,20 @@
-import { ArrowUpRight, BookOpen, FilePlus2, FileUp, PenLine, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, FileUp, PenLine, Sparkles } from 'lucide-react';
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
 import { characterByName, cn, formatDate, pad2, primaryRole, rankCharacters, sceneStats, scriptStats, tint } from '../lib/utils';
-import { Avatar, Button, Chip } from './ui';
+import { Avatar, Button, Chip, IconButton } from './ui';
 
 export function Overview({
   onImport,
-  onCreateScript,
   onToggleEdit,
+  editing,
 }: {
   onImport: () => void;
-  onCreateScript: () => void;
   onToggleEdit: () => void;
+  editing: boolean;
 }) {
-  const { script, scriptId } = useStore();
+  const { script, scriptId, actions } = useStore();
   const { findScript } = useWorkspace();
   if (!script || !scriptId) return null;
 
@@ -23,7 +23,7 @@ export function Overview({
   const firstScene = script.scenes[0];
 
   const rankedCharacters = rankCharacters(script);
-  const previewCharacters = rankedCharacters.slice(0, 10);
+  const previewCharacters = rankedCharacters.slice(0, 6);
   const hiddenCharacters = rankedCharacters.length - previewCharacters.length;
 
   return (
@@ -79,10 +79,6 @@ export function Overview({
               开始写作
             </Button>
           ) : null}
-          <Button variant="outline" onClick={onCreateScript}>
-            <FilePlus2 size={14} />
-            新建剧本
-          </Button>
           <Button variant="outline" onClick={onImport}>
             <FileUp size={14} />
             导入剧本
@@ -232,17 +228,27 @@ export function Overview({
 
       {/* Scenes */}
       <div className="mt-14">
-        <div className="rule-label">场次</div>
-        <h2 className="mt-2.5 text-[20px] font-semibold tracking-tight text-ink">剧本目录</h2>
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <div className="rule-label">SCENES</div>
+            <h2 className="mt-2.5 text-[20px] font-semibold tracking-tight text-ink">场次目录</h2>
+          </div>
+          <span className="font-mono text-[10px] tracking-wide text-ink-4">
+            {script.scenes.length} 场{editing ? ' · 可调整顺序' : ''}
+          </span>
+        </div>
         <div className="mt-5 space-y-2.5">
           {script.scenes.map((scene, index) => {
             const sStats = sceneStats(scene);
             return (
-              <a
+              <div
                 key={scene.id}
-                href={href.scene(scriptId, scene.id)}
-                className="group flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-4 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)] sm:px-5"
+                className="group flex items-center rounded-2xl border border-line bg-surface transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)]"
               >
+                <a
+                  href={href.scene(scriptId, scene.id)}
+                  className="flex min-w-0 flex-1 items-center gap-4 px-4 py-4 sm:px-5"
+                >
                 <div className="w-[42px] shrink-0 font-mono text-[26px] leading-none text-ink-4 transition-colors group-hover:text-accent">
                   {pad2(index + 1)}
                 </div>
@@ -279,11 +285,33 @@ export function Overview({
                     ) : null}
                   </div>
                 </div>
-                <ArrowUpRight
-                  size={15}
-                  className="shrink-0 text-ink-4 transition-all group-hover:-translate-y-0.5 group-hover:text-accent"
-                />
-              </a>
+                </a>
+                {editing ? (
+                  <div className="flex shrink-0 items-center gap-0.5 pr-3">
+                    <IconButton
+                      className="!h-7 !w-7"
+                      onClick={() => actions.moveScene(scene.id, -1)}
+                      disabled={index === 0}
+                      title="上移这一场"
+                    >
+                      <ArrowUp size={12} />
+                    </IconButton>
+                    <IconButton
+                      className="!h-7 !w-7"
+                      onClick={() => actions.moveScene(scene.id, 1)}
+                      disabled={index === script.scenes.length - 1}
+                      title="下移这一场"
+                    >
+                      <ArrowDown size={12} />
+                    </IconButton>
+                  </div>
+                ) : (
+                  <ArrowUpRight
+                    size={15}
+                    className="mr-4 shrink-0 text-ink-4 transition-all group-hover:-translate-y-0.5 group-hover:text-accent"
+                  />
+                )}
+              </div>
             );
           })}
         </div>

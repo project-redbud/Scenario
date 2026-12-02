@@ -91,6 +91,8 @@ interface Actions {
   addCharacter: () => string;
   removeCharacter: (id: string) => void;
   addScene: () => string;
+  /** 插入一批已解析好的场景（新增场次对话框 / MCP 共用思路），自动补齐出场角色 */
+  insertScenes: (scenes: Scene[], afterSceneId?: string) => void;
   removeScene: (id: string) => void;
   moveScene: (id: string, dir: -1 | 1) => void;
   addBeat: (sceneId: string, afterBeatId?: string) => string;
@@ -571,6 +573,21 @@ export function StoreProvider({
     return scene.id;
   }, [mutate]);
 
+  const insertScenes = useCallback<Actions['insertScenes']>(
+    (incoming, afterSceneId) =>
+      mutate((prev) => {
+        if (!incoming.length) return prev;
+        const scenes = prev.scenes.slice();
+        const anchorIndex = afterSceneId
+          ? scenes.findIndex((scene) => scene.id === afterSceneId)
+          : -1;
+        const at = anchorIndex >= 0 ? anchorIndex + 1 : scenes.length;
+        scenes.splice(at, 0, ...incoming);
+        return { ...prev, characters: withCastCharacters(prev.characters, incoming), scenes };
+      }),
+    [mutate],
+  );
+
   const removeScene = useCallback<Actions['removeScene']>(
     (id) =>
       mutate((prev) => {
@@ -781,23 +798,9 @@ export function StoreProvider({
         const index = prev.scenes.findIndex((scene) => scene.id === next.id);
         if (index < 0) return prev;
 
-        const characters = prev.characters.slice();
-        for (const rawName of next.cast || []) {
-          const name = rawName.trim();
-          if (!name || (NARRATOR_LABELS as string[]).includes(name)) continue;
-          if (characters.some((character) => character.name === name)) continue;
-          characters.push({
-            id: uid('c'),
-            name,
-            color: CHARACTER_COLORS[characters.length % CHARACTER_COLORS.length],
-            desc: '',
-            identities: [],
-          });
-        }
-
         const scenes = prev.scenes.slice();
         scenes[index] = next;
-        return { ...prev, characters, scenes };
+        return { ...prev, characters: withCastCharacters(prev.characters, [next]), scenes };
       }),
     [mutate],
   );
@@ -890,6 +893,7 @@ export function StoreProvider({
       addCharacter,
       removeCharacter,
       addScene,
+      insertScenes,
       removeScene,
       moveScene,
       addBeat,
@@ -912,6 +916,7 @@ export function StoreProvider({
       addCharacter,
       removeCharacter,
       addScene,
+      insertScenes,
       removeScene,
       moveScene,
       addBeat,
@@ -979,6 +984,26 @@ export function StoreProvider({
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+/** 场景里出现的新名字补进角色档案 */
+function withCastCharacters(characters: Character[], scenes: Scene[]): Character[] {
+  const next = characters.slice();
+  for (const scene of scenes) {
+    for (const rawName of scene.cast || []) {
+      const name = rawName.trim();
+      if (!name || (NARRATOR_LABELS as string[]).includes(name)) continue;
+      if (next.some((character) => character.name === name)) continue;
+      next.push({
+        id: uid('c'),
+        name,
+        color: CHARACTER_COLORS[next.length % CHARACTER_COLORS.length],
+        desc: '',
+        identities: [],
+      });
+    }
+  }
+  return next;
 }
 
 export function useStore(): StoreValue {
