@@ -704,6 +704,7 @@ function normalizeScript(input) {
       ...(asText(beat?.branchGroup, 64).trim()
         ? { branchGroup: asText(beat?.branchGroup, 64).trim() }
         : {}),
+      ...(beat?.condition === true ? { condition: true } : {}),
       lines: (Array.isArray(beat?.lines) ? beat.lines : []).map((line) => {
         const type = ['stage', 'action', 'dialogue', 'narration', 'audio', 'gameplay'].includes(line?.type)
           ? line.type

@@ -222,18 +222,29 @@ export function parseScript(text, options = {}) {
 
     let title = (rawTitle || '').trim();
     let branchGroup = '';
+    let condition = false;
     const branch = title.match(/^[[【]\s*分支\s*[\]】]\s*(.*)$/);
+    const cond = title.match(/^[[【]\s*条件\s*[\]】]\s*(.*)$/);
     if (branch) {
       title = branch[1].trim() || '分支';
       // 紧挨着的分支沿用同一组；遇到普通分镜则另起一组
       branchGroup = last.branchGroup || createId('g');
+    } else if (cond) {
+      title = cond[1].trim() || '条件';
+      condition = true;
     }
 
-    if (last.lines.length === 0 && !last.title && !last.branchGroup) {
+    if (last.lines.length === 0 && !last.title && !last.branchGroup && !last.condition) {
       last.title = title;
       if (branchGroup) last.branchGroup = branchGroup;
+      if (condition) last.condition = true;
     } else {
-      groups.push({ title, lines: [], ...(branchGroup ? { branchGroup } : {}) });
+      groups.push({
+        title,
+        lines: [],
+        ...(branchGroup ? { branchGroup } : {}),
+        ...(condition ? { condition: true } : {}),
+      });
     }
   }
 
@@ -345,6 +356,7 @@ export function parseScript(text, options = {}) {
           title: g.title || '',
           lines: g.lines,
           ...(g.branchGroup ? { branchGroup: g.branchGroup } : {}),
+          ...(g.condition ? { condition: true } : {}),
         }));
     } else {
       built = autoSplit(rawLines).map((group) => ({ id: createId('b'), title: '', lines: group }));
@@ -594,7 +606,9 @@ export function serializeScene(scene, options = {}) {
   (scene.beats || []).forEach((beat, index) => {
     const label = beat.branchGroup
       ? `[分支] ${beat.title || '分支'}`
-      : beat.title || `分镜 ${pad2(index + 1)}`;
+      : beat.condition
+        ? `[条件] ${beat.title || '条件'}`
+        : beat.title || `分镜 ${pad2(index + 1)}`;
     out.push(`--- ${label}`);
     for (const line of beat.lines || []) {
       if (line.type === 'gameplay' && line.gameplay && GAMEPLAY_BY_KEY[line.gameplay.kind]) {

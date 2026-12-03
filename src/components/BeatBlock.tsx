@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, GitBranch, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Filter, GitBranch, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../lib/store';
 import type { Beat, LineType, Scene } from '../types';
 import { characterByName, cn, pad2, uid } from '../lib/utils';
@@ -47,11 +47,23 @@ export function BeatBlock({
       actions.patchBeat(scene.id, beat.id, { branchGroup: undefined });
       return;
     }
-    if (!beat.title.trim()) {
-      actions.patchBeat(scene.id, beat.id, { branchGroup: uid('g'), title: '新分支' });
+    actions.patchBeat(scene.id, beat.id, {
+      branchGroup: uid('g'),
+      condition: undefined,
+      ...(beat.title.trim() ? {} : { title: '新分支' }),
+    });
+  };
+
+  const toggleCondition = () => {
+    if (beat.condition) {
+      actions.patchBeat(scene.id, beat.id, { condition: undefined });
       return;
     }
-    actions.patchBeat(scene.id, beat.id, { branchGroup: uid('g') });
+    actions.patchBeat(scene.id, beat.id, {
+      condition: true,
+      branchGroup: undefined,
+      ...(beat.title.trim() ? {} : { title: '条件' }),
+    });
   };
 
   return (
@@ -99,6 +111,15 @@ export function BeatBlock({
             >
               <GitBranch size={12} />
             </IconButton>
+            {hideMove ? null : (
+              <IconButton
+                className={cn('!h-6 !w-6', beat.condition && '!text-[#b45309]')}
+                title={beat.condition ? '取消条件（变回普通分镜）' : '设为条件分镜'}
+                onClick={toggleCondition}
+              >
+                <Filter size={12} />
+              </IconButton>
+            )}
             <IconButton
               className="!h-6 !w-6 hover:!text-danger"
               title="删除分镜"

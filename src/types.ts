@@ -19,6 +19,8 @@ export interface Beat {
   title: string;
   /** 分支分组：同一组内的分镜是并列分支，阅读时折叠，标题即分支名 */
   branchGroup?: string;
+  /** 条件分镜：满足条件才播放，阅读时折叠，标题即条件 */
+  condition?: boolean;
   lines: ScriptLine[];
 }
 

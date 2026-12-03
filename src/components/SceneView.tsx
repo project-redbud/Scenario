@@ -31,6 +31,7 @@ import { SceneTextDialog } from './SceneTextDialog';
 import { RoleBatchDialog } from './RoleBatchDialog';
 import { BeatBlock } from './BeatBlock';
 import { BranchGroup } from './BranchGroup';
+import { ConditionBlock } from './ConditionBlock';
 
 interface Props {
   sceneId: string;
@@ -222,6 +223,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
           const groups: Array<{
             key: string;
             branch?: string;
+            condition?: boolean;
             items: Array<{ beat: (typeof scene.beats)[number]; index: number }>;
           }> = [];
           scene.beats.forEach((beat, index) => {
@@ -230,12 +232,23 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
             if (beat.branchGroup) {
               if (last?.branch === beat.branchGroup) last.items.push(item);
               else groups.push({ key: beat.branchGroup, branch: beat.branchGroup, items: [item] });
+            } else if (beat.condition) {
+              groups.push({ key: beat.id, condition: true, items: [item] });
             } else {
               groups.push({ key: beat.id, items: [item] });
             }
           });
           return groups.map((group) =>
-            group.branch ? (
+            group.condition ? (
+              <ConditionBlock
+                key={group.key}
+                scene={scene}
+                beat={group.items[0].beat}
+                index={group.items[0].index}
+                editing={editing}
+                sceneRoles={sceneRoles}
+              />
+            ) : group.branch ? (
               <BranchGroup
                 key={group.key}
                 scene={scene}
