@@ -29,7 +29,8 @@ export type GameplayKind =
   | 'craft'
   | 'arena'
   | 'maze'
-  | 'inquiry';
+  | 'inquiry'
+  | 'reward';
 
 /** 玩法块：类型 + 参数，字段随类型变化 */
 export interface Gameplay {

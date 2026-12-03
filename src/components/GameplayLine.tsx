@@ -1,6 +1,7 @@
 import {
   Crown,
   DoorOpen,
+  Gift,
   Hammer,
   Map,
   MessageCircleQuestion,
@@ -48,6 +49,7 @@ const ICONS: Record<GameplayKind, typeof Map> = {
   arena: Trophy,
   maze: Route,
   inquiry: MessageCircleQuestion,
+  reward: Gift,
 };
 
 const FALLBACK_KIND: GameplayKind = 'battle';

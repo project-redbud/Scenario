@@ -136,6 +136,19 @@ export const GAMEPLAY_TYPES = [
       field('outcome', '结果影响', '拿到证词 → 解锁指认；失败则信任 -1', true),
     ],
   },
+  {
+    key: 'reward',
+    label: '奖励',
+    en: 'REWARD',
+    summary: '直接发放游戏奖励',
+    color: '#a16207',
+    fields: [
+      field('content', '奖励内容', '结晶 ×500\n稀有图纸 ×1\n好感 +2', true),
+      field('condition', '奖励条件', '完成本场战斗 / 首次进入据点 / 收集 3 份证词', true),
+      field('delivery', '发放方式', '结算后自动发放 / 与 NPC 对话领取'),
+      field('note', '备注', '仅首次发放，不可重复领取'),
+    ],
+  },
 ];
 
 export const GAMEPLAY_BY_KEY = Object.fromEntries(GAMEPLAY_TYPES.map((type) => [type.key, type]));
