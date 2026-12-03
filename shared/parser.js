@@ -208,6 +208,7 @@ export function parseScript(text, options = {}) {
       time: t.time || '',
       summary: '',
       cast: [],
+      castRoles: {},
       explicit: false,
       groups: [{ title: '', lines: [] }],
     };
@@ -351,6 +352,7 @@ export function parseScript(text, options = {}) {
       cast: current.cast.slice(),
       beats: built,
     };
+    if (Object.keys(current.castRoles).length) scene.castRoles = current.castRoles;
 
     scenes.push(scene);
     current = null;
@@ -408,8 +410,13 @@ export function parseScript(text, options = {}) {
       if (!current) startScene('');
       splitCastItems(m[2]).forEach((p) => {
         if (!current.cast.includes(p.name)) current.cast.push(p.name);
-        if (p.role) castRoles.set(p.name, p.role);
-        if (p.identities && p.identities.length) castIdentities.set(p.name, p.identities);
+        // 本场身份：只影响这一场
+        if (p.role) current.castRoles[p.name] = p.role;
+        // 角色档案的基础身份：以第一次出现为准，避免最后一场覆盖
+        if (p.role && !castRoles.has(p.name)) castRoles.set(p.name, p.role);
+        if (p.identities && p.identities.length && !castIdentities.has(p.name)) {
+          castIdentities.set(p.name, p.identities);
+        }
         for (const identity of p.identities || []) {
           if (identity.name && identity.name !== p.name) {
             known.add(identity.name);
@@ -541,21 +548,28 @@ export function serializeScene(scene, options = {}) {
   const cast = scene.cast || [];
   if (cast.length) {
     const items = cast.map((name) => {
-      if (!characters) return name;
+      const sceneRole = String(scene.castRoles?.[name] || '').trim();
+      const first = !written.has(name);
+      if (!characters) {
+        written.add(name);
+        return sceneRole ? `${name}（${sceneRole}）` : name;
+      }
       const c = characters.find((x) => x.name === name);
       const identities = c && Array.isArray(c.identities) ? c.identities : [];
-      // 真名那条作为主身份；其余按「称呼：身份」列在括号里
       const self = identities.find((identity) => identity.name === name);
       const primary = (self ? self.role : '') || (c && c.role) || '';
-      const others = identities.filter((identity) => identity !== self);
-      const extra = written.has(name)
-        ? ''
-        : others
-            .filter((identity) => identity.name)
+      // 别名只在首次出现时列出，避免每场重复
+      const extras = first
+        ? identities
+            .filter((identity) => identity !== self && identity.name)
             .map((identity) => `${identity.name}${identity.role ? `：${identity.role}` : ''}`)
-            .join('｜');
+            .join('｜')
+        : '';
       written.add(name);
-      const inside = primary ? [primary, extra].filter(Boolean).join('｜') : extra ? `｜${extra}` : '';
+
+      // 本场身份优先；没有本场身份时，首次出现写档案里的基础身份
+      const main = sceneRole || (first ? primary : '');
+      const inside = main ? [main, extras].filter(Boolean).join('｜') : extras ? `｜${extras}` : '';
       return inside ? `${name}（${inside}）` : name;
     });
     out.push(`人物：${items.join('、')}`);

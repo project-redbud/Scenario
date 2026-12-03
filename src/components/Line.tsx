@@ -165,10 +165,13 @@ function AudioCueLine({ line, id }: { line: ScriptLine; id: string }) {
 export function LineView({
   line,
   character,
+  sceneRole,
   guard,
 }: {
   line: ScriptLine;
   character?: Character;
+  /** 这一场里的身份，优先于角色档案的基础身份 */
+  sceneRole?: string;
   guard: boolean;
 }) {
   const id = `line-${line.id}`;
@@ -176,7 +179,7 @@ export function LineView({
   const masked = guard && Boolean(alias);
   const shown = masked ? alias : line.speaker;
   const color = masked ? aliasColor(alias) : character?.color || '#7d7668';
-  const role = masked ? '' : primaryRole(character);
+  const role = masked ? '' : (sceneRole || '').trim() || primaryRole(character);
 
   if (line.type === 'audio') {
     return <AudioCueLine line={line} id={id} />;

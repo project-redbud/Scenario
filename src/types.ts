@@ -47,6 +47,8 @@ export interface Scene {
   time: string;
   summary: string;
   cast: string[];
+  /** 本场身份：name -> 这一场里的身份（覆盖角色档案里的基础身份，不写回档案） */
+  castRoles?: Record<string, string>;
   beats: Beat[];
 }
 

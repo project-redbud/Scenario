@@ -173,7 +173,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                   const alias = spoilerGuard ? sceneAlias(scene, name) : '';
                   const shown = alias || name;
                   const color = alias ? aliasColor(alias) : character?.color || '#7d7668';
-                  const role = alias ? '' : primaryRole(character);
+                  const role = alias ? '' : scene.castRoles?.[name] || primaryRole(character);
                   return (
                     <span
                       key={name}
@@ -289,6 +289,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                     key={line.id}
                     line={line}
                     character={characterByName(script, line.speaker)}
+                    sceneRole={scene.castRoles?.[line.speaker]}
                     guard={spoilerGuard}
                   />
                 ),
@@ -476,13 +477,14 @@ function SceneForm({ scene }: { scene: Scene }) {
               <button
                 key={character.id}
                 type="button"
-                onClick={() =>
-                  patch({
-                    cast: active
-                      ? scene.cast.filter((name) => name !== character.name)
-                      : [...scene.cast, character.name],
-                  })
-                }
+                onClick={() => {
+                  const cast = active
+                    ? scene.cast.filter((name) => name !== character.name)
+                    : [...scene.cast, character.name];
+                  const castRoles = { ...(scene.castRoles || {}) };
+                  if (active) delete castRoles[character.name];
+                  patch({ cast, castRoles });
+                }}
                 className={cn(
                   'inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] transition-colors',
                   active
@@ -504,6 +506,35 @@ function SceneForm({ scene }: { scene: Scene }) {
             </span>
           ) : null}
         </div>
+
+        {scene.cast.length ? (
+          <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-surface-2/40 p-2.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-mono text-[8.5px] tracking-[0.16em] text-ink-4">本场身份</span>
+              <span className="text-[9.5px] text-ink-4">只影响这一场，角色档案里的身份轨迹不变</span>
+            </div>
+            {scene.cast.map((name) => {
+              const base = primaryRole(characterByName(script, name));
+              return (
+                <label key={name} className="flex items-center gap-2">
+                  <span className="w-[76px] shrink-0 truncate text-[11px] text-ink-2">{name}</span>
+                  <input
+                    className="field !py-1 !text-[11.5px]"
+                    value={scene.castRoles?.[name] || ''}
+                    placeholder={base ? `沿用档案：${base}` : '未设置身份'}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      const next = { ...(scene.castRoles || {}) };
+                      if (value.trim()) next[name] = value;
+                      else delete next[name];
+                      patch({ castRoles: next });
+                    }}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        ) : null}
       </Field>
 
     </div>

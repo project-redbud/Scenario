@@ -124,6 +124,16 @@ export function mergeSceneText(oldScene, nextScene) {
   pushMeta('地点', oldScene.location, nextScene.location);
   pushMeta('备注', oldScene.summary, nextScene.summary);
 
+  const oldRoles = oldScene.castRoles || {};
+  const newRoles = nextScene.castRoles || {};
+  for (const name of new Set([...Object.keys(oldRoles), ...Object.keys(newRoles)])) {
+    const before = String(oldRoles[name] || '').trim();
+    const after = String(newRoles[name] || '').trim();
+    if (before !== after) {
+      metaChanges.push({ label: `身份·${name}`, from: before || '—', to: after || '—' });
+    }
+  }
+
   const oldCast = new Set(oldScene.cast || []);
   const newCast = new Set(nextScene.cast || []);
   const castIn = [...newCast].filter((name) => !oldCast.has(name));

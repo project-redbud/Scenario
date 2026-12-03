@@ -720,15 +720,26 @@ function normalizeScript(input) {
       }),
     }));
 
+    const cast = Array.isArray(scene?.cast)
+      ? [...new Set(scene.cast.map((n) => asText(n, 60)).filter(Boolean))]
+      : [];
+    const castRoles = {};
+    if (scene?.castRoles && typeof scene.castRoles === 'object') {
+      for (const [name, role] of Object.entries(scene.castRoles)) {
+        const key = asText(name, 60).trim();
+        const value = asText(role, 120).trim();
+        if (key && value && cast.includes(key)) castRoles[key] = value;
+      }
+    }
+
     return {
       id: asText(scene?.id, 64) || newId('s'),
       title: asText(scene?.title, 120) || '未命名场景',
       location: asText(scene?.location, 120),
       time: asText(scene?.time, 60),
       summary: asText(scene?.summary, 800),
-      cast: Array.isArray(scene?.cast)
-        ? [...new Set(scene.cast.map((n) => asText(n, 60)).filter(Boolean))]
-        : [],
+      cast,
+      ...(Object.keys(castRoles).length ? { castRoles } : {}),
       beats: beats.length ? beats : [{ id: newId('b'), title: '', lines: [] }],
     };
   });

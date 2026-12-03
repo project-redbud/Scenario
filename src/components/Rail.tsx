@@ -31,7 +31,9 @@ export function Rail({ scene, scriptId }: { scene: Scene; scriptId: string }) {
               const alias = spoilerGuard ? sceneAlias(scene, name) : '';
               const shown = alias || name;
               const color = alias ? aliasColor(alias) : character?.color || '#7d7668';
-              const role = alias ? '身份未明' : primaryRole(character) || '未标注身份';
+              const role = alias
+                ? '身份未明'
+                : (scene.castRoles?.[name] || '').trim() || primaryRole(character) || '未标注身份';
               return (
                 <div
                   key={name}

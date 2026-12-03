@@ -98,7 +98,9 @@ export function PrintView({ scriptId }: { scriptId: string }) {
                 人物：
                 {scene.cast
                   .map((name) => {
-                    const role = primaryRole(characterByName(script, name));
+                    const role =
+                      (scene.castRoles?.[name] || '').trim() ||
+                      primaryRole(characterByName(script, name));
                     return role ? `${name}（${role}）` : name;
                   })
                   .join('、')}

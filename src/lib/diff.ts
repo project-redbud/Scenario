@@ -116,6 +116,13 @@ function diffScene(prev: Scene, next: Scene): SceneDiff {
   if ((prev.summary || '') !== (next.summary || '')) {
     meta.push('分场摘要已修改');
   }
+  const prevRoles = prev.castRoles || {};
+  const nextRoles = next.castRoles || {};
+  for (const name of new Set([...Object.keys(prevRoles), ...Object.keys(nextRoles)])) {
+    const before = (prevRoles[name] || '').trim();
+    const after = (nextRoles[name] || '').trim();
+    if (before !== after) meta.push(`身份：${name} ${before || '—'} → ${after || '—'}`);
+  }
 
   const prevCast = new Set(prev.cast || []);
   const nextCast = new Set(next.cast || []);
