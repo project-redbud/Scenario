@@ -1,0 +1,186 @@
+import { ChevronLeft, ChevronRight, GitBranch, Plus, Trash2 } from 'lucide-react';
+import { useStore } from '../lib/store';
+import type { Beat, LineType, Scene } from '../types';
+import { characterByName, cn, pad2, uid } from '../lib/utils';
+import { LineEditor, LineView } from './Line';
+import { IconButton } from './ui';
+
+export function BeatBlock({
+  scene,
+  beat,
+  index,
+  editing,
+  sceneRoles,
+  hideTitle,
+  hideMove,
+  hideHeader,
+}: {
+  scene: Scene;
+  beat: Beat;
+  index: number;
+  editing: boolean;
+  sceneRoles: Record<string, { role: string; sceneId: string }>;
+  /** 分支内：标题已经在分支行里编辑 */
+  hideTitle?: boolean;
+  /** 分支内：不允许上下移动（会拆散分组） */
+  hideMove?: boolean;
+  /** 分支内：阅读态不再重复显示 SHOT / 标题（分支行已经有） */
+  hideHeader?: boolean;
+}) {
+  const { script, actions, spoilerGuard } = useStore();
+
+  const addLine = (target: Beat, type: LineType) => {
+    const last = target.lines[target.lines.length - 1];
+    const id = actions.addLine(scene.id, target.id, type, last?.id);
+    window.setTimeout(() => {
+      const el = document.getElementById(`line-${id}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (el) {
+        const field = el.querySelector('textarea') as HTMLTextAreaElement | null;
+        field?.focus();
+      }
+    }, 60);
+  };
+
+  const toggleBranch = () => {
+    if (beat.branchGroup) {
+      actions.patchBeat(scene.id, beat.id, { branchGroup: undefined });
+      return;
+    }
+    if (!beat.title.trim()) {
+      actions.patchBeat(scene.id, beat.id, { branchGroup: uid('g'), title: '新分支' });
+      return;
+    }
+    actions.patchBeat(scene.id, beat.id, { branchGroup: uid('g') });
+  };
+
+  return (
+    <section id={`beat-${beat.id}`} className="scroll-mt-24">
+      {editing ? (
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-2 py-1.5">
+          <span className="shrink-0 pl-1 font-mono text-[9px] tracking-[0.16em] text-accent">
+            SHOT {pad2(index + 1)}
+          </span>
+          {hideTitle ? null : (
+            <input
+              className="field min-w-0 flex-1 !py-1 !text-[11.5px]"
+              placeholder={`分镜 ${pad2(index + 1)}（可命名）`}
+              value={beat.title}
+              onChange={(event) =>
+                actions.patchBeat(scene.id, beat.id, { title: event.target.value })
+              }
+            />
+          )}
+          <div className="flex shrink-0 items-center">
+            {hideMove ? null : (
+              <>
+                <IconButton
+                  className="!h-6 !w-6"
+                  onClick={() => actions.moveBeat(scene.id, beat.id, -1)}
+                  disabled={index === 0}
+                  title="上移分镜"
+                >
+                  <ChevronLeft size={12} className="rotate-90" />
+                </IconButton>
+                <IconButton
+                  className="!h-6 !w-6"
+                  onClick={() => actions.moveBeat(scene.id, beat.id, 1)}
+                  disabled={index === scene.beats.length - 1}
+                  title="下移分镜"
+                >
+                  <ChevronRight size={12} className="rotate-90" />
+                </IconButton>
+              </>
+            )}
+            <IconButton
+              className={cn('!h-6 !w-6', beat.branchGroup && '!text-accent')}
+              title={beat.branchGroup ? '取消分支（变回普通分镜）' : '设为分支'}
+              onClick={toggleBranch}
+            >
+              <GitBranch size={12} />
+            </IconButton>
+            <IconButton
+              className="!h-6 !w-6 hover:!text-danger"
+              title="删除分镜"
+              onClick={() => {
+                if (!window.confirm(`删除分镜「${beat.title || `分镜 ${index + 1}`}」？`)) return;
+                actions.removeBeat(scene.id, beat.id);
+              }}
+            >
+              <Trash2 size={12} />
+            </IconButton>
+          </div>
+        </div>
+      ) : hideHeader ? null : (
+        <div className="flex items-center gap-3">
+          <span className="shrink-0 font-mono text-[9px] tracking-[0.2em] text-accent">
+            SHOT {pad2(index + 1)}
+          </span>
+          {beat.title ? (
+            <span className="shrink-0 text-[11px] tracking-[0.06em] text-ink-2">{beat.title}</span>
+          ) : null}
+          <span className="h-px flex-1 bg-line" />
+          <span className="shrink-0 font-mono text-[8.5px] text-ink-4">
+            {pad2(beat.lines.length)} LINES
+          </span>
+        </div>
+      )}
+
+      <div className={cn('mt-4', editing ? 'space-y-2' : 'space-y-3')}>
+        {beat.lines.map((line, lineIndex) =>
+          editing ? (
+            <LineEditor
+              key={line.id}
+              line={line}
+              index={lineIndex}
+              total={beat.lines.length}
+              sceneId={scene.id}
+              beatId={beat.id}
+              cast={scene.cast}
+            />
+          ) : (
+            <LineView
+              key={line.id}
+              line={line}
+              character={characterByName(script, line.speaker)}
+              sceneRole={sceneRoles[line.speaker]?.role}
+              guard={spoilerGuard}
+            />
+          ),
+        )}
+        {!editing && beat.lines.length === 0 ? (
+          <p className="text-[11.5px] text-ink-4">（本镜暂无内容）</p>
+        ) : null}
+        {editing && beat.lines.length === 0 ? (
+          <p className="text-[10.5px] text-ink-4">空分镜 · 从下面添加第一行</p>
+        ) : null}
+      </div>
+
+      {editing ? (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[8px] tracking-[0.18em] text-ink-4">ADD</span>
+          {(
+            [
+              ['dialogue', '台词'],
+              ['action', '动作'],
+              ['narration', '旁白'],
+              ['stage', '场景'],
+              ['audio', '音频'],
+              ['gameplay', '玩法'],
+            ] as const
+          ).map(([type, label]) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => addLine(beat, type)}
+              className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[10.5px] text-ink-3 transition-colors hover:border-accent/40 hover:text-accent"
+            >
+              <Plus size={9} />
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}

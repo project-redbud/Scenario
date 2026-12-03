@@ -97,6 +97,8 @@ interface Actions {
   removeScene: (id: string) => void;
   moveScene: (id: string, dir: -1 | 1) => void;
   addBeat: (sceneId: string, afterBeatId?: string) => string;
+  /** 在某个分支组末尾追加一个分支分镜 */
+  addBranchBeat: (sceneId: string, groupId: string) => string;
   removeBeat: (sceneId: string, beatId: string) => void;
   moveBeat: (sceneId: string, beatId: string, dir: -1 | 1) => void;
   addLine: (sceneId: string, beatId: string, type: LineType, afterLineId?: string) => string;
@@ -629,6 +631,24 @@ export function StoreProvider({
     [mutate],
   );
 
+  const addBranchBeat = useCallback<Actions['addBranchBeat']>((sceneId, groupId) => {
+    const beat = { ...newBeat(), title: '新分支', branchGroup: groupId };
+    mutate((prev) => ({
+      ...prev,
+      scenes: prev.scenes.map((scene) => {
+        if (scene.id !== sceneId) return scene;
+        const beats = scene.beats.slice();
+        let last = -1;
+        beats.forEach((item, index) => {
+          if (item.branchGroup === groupId) last = index;
+        });
+        beats.splice(last >= 0 ? last + 1 : beats.length, 0, beat);
+        return { ...scene, beats };
+      }),
+    }));
+    return beat.id;
+  }, [mutate]);
+
   const removeBeat = useCallback<Actions['removeBeat']>(
     (sceneId, beatId) =>
       mutate((prev) => ({
@@ -922,6 +942,7 @@ export function StoreProvider({
       removeScene,
       moveScene,
       addBeat,
+      addBranchBeat,
       removeBeat,
       moveBeat,
       addLine,
@@ -946,6 +967,7 @@ export function StoreProvider({
       removeScene,
       moveScene,
       addBeat,
+      addBranchBeat,
       removeBeat,
       moveBeat,
       addLine,

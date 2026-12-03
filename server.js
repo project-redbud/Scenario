@@ -701,6 +701,9 @@ function normalizeScript(input) {
     const beats = (Array.isArray(scene.beats) ? scene.beats : []).map((beat) => ({
       id: asText(beat?.id, 64) || newId('b'),
       title: asText(beat?.title, 120),
+      ...(asText(beat?.branchGroup, 64).trim()
+        ? { branchGroup: asText(beat?.branchGroup, 64).trim() }
+        : {}),
       lines: (Array.isArray(beat?.lines) ? beat.lines : []).map((line) => {
         const type = ['stage', 'action', 'dialogue', 'narration', 'audio', 'gameplay'].includes(line?.type)
           ? line.type

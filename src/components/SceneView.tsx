@@ -27,9 +27,10 @@ import {
 import { href } from '../lib/hooks';
 import { effectiveCastRoles } from '../../shared/cast-roles.js';
 import { Avatar, Button, Chip, IconButton, useToast } from './ui';
-import { LineEditor, LineView } from './Line';
 import { SceneTextDialog } from './SceneTextDialog';
 import { RoleBatchDialog } from './RoleBatchDialog';
+import { BeatBlock } from './BeatBlock';
+import { BranchGroup } from './BranchGroup';
 
 interface Props {
   sceneId: string;
@@ -217,124 +218,43 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
       ) : null}
 
       <div className="script-body mt-8 space-y-12">
-        {scene.beats.map((beat, beatIndex) => (
-          <section key={beat.id} id={`beat-${beat.id}`} className="scroll-mt-24">
-            {editing ? (
-              <div className="flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-2 py-1.5">
-                <span className="shrink-0 pl-1 font-mono text-[9px] tracking-[0.16em] text-accent">
-                  SHOT {pad2(beatIndex + 1)}
-                </span>
-                <input
-                  className="field min-w-0 flex-1 !py-1 !text-[11.5px]"
-                  placeholder={`分镜 ${pad2(beatIndex + 1)}（可命名）`}
-                  value={beat.title}
-                  onChange={(event) =>
-                    actions.patchBeat(scene.id, beat.id, { title: event.target.value })
-                  }
-                />
-                <div className="flex shrink-0 items-center">
-                  <IconButton
-                    className="!h-6 !w-6"
-                    onClick={() => actions.moveBeat(scene.id, beat.id, -1)}
-                    disabled={beatIndex === 0}
-                    title="上移分镜"
-                  >
-                    <ChevronLeft size={12} className="rotate-90" />
-                  </IconButton>
-                  <IconButton
-                    className="!h-6 !w-6"
-                    onClick={() => actions.moveBeat(scene.id, beat.id, 1)}
-                    disabled={beatIndex === scene.beats.length - 1}
-                    title="下移分镜"
-                  >
-                    <ChevronRight size={12} className="rotate-90" />
-                  </IconButton>
-                  <IconButton
-                    className="!h-6 !w-6 hover:!text-danger"
-                    title="删除分镜"
-                    onClick={() => {
-                      if (!window.confirm(`删除分镜「${beat.title || `分镜 ${beatIndex + 1}`}」？`)) return;
-                      actions.removeBeat(scene.id, beat.id);
-                    }}
-                  >
-                    <Trash2 size={12} />
-                  </IconButton>
-                </div>
-              </div>
+        {(() => {
+          const groups: Array<{
+            key: string;
+            branch?: string;
+            items: Array<{ beat: (typeof scene.beats)[number]; index: number }>;
+          }> = [];
+          scene.beats.forEach((beat, index) => {
+            const item = { beat, index };
+            const last = groups[groups.length - 1];
+            if (beat.branchGroup) {
+              if (last?.branch === beat.branchGroup) last.items.push(item);
+              else groups.push({ key: beat.branchGroup, branch: beat.branchGroup, items: [item] });
+            } else {
+              groups.push({ key: beat.id, items: [item] });
+            }
+          });
+          return groups.map((group) =>
+            group.branch ? (
+              <BranchGroup
+                key={group.key}
+                scene={scene}
+                items={group.items}
+                editing={editing}
+                sceneRoles={sceneRoles}
+              />
             ) : (
-              <div className="flex items-center gap-3">
-                <span className="shrink-0 font-mono text-[9px] tracking-[0.2em] text-accent">
-                  SHOT {pad2(beatIndex + 1)}
-                </span>
-                {beat.title ? (
-                  <span className="shrink-0 text-[11px] tracking-[0.06em] text-ink-2">
-                    {beat.title}
-                  </span>
-                ) : null}
-                <span className="h-px flex-1 bg-line" />
-                <span className="shrink-0 font-mono text-[8.5px] text-ink-4">
-                  {pad2(beat.lines.length)} LINES
-                </span>
-              </div>
-            )}
-
-            <div className={cn('mt-4', editing ? 'space-y-2' : 'space-y-3')}>
-              {beat.lines.map((line, lineIndex) =>
-                editing ? (
-                  <LineEditor
-                    key={line.id}
-                    line={line}
-                    index={lineIndex}
-                    total={beat.lines.length}
-                    sceneId={scene.id}
-                    beatId={beat.id}
-                    cast={scene.cast}
-                  />
-                ) : (
-                  <LineView
-                    key={line.id}
-                    line={line}
-                    character={characterByName(script, line.speaker)}
-                    sceneRole={sceneRoles[line.speaker]?.role}
-                    guard={spoilerGuard}
-                  />
-                ),
-              )}
-              {!editing && beat.lines.length === 0 ? (
-                <p className="text-[11.5px] text-ink-4">（本镜暂无内容）</p>
-              ) : null}
-              {editing && beat.lines.length === 0 ? (
-                <p className="text-[10.5px] text-ink-4">空分镜 · 从下面添加第一行</p>
-              ) : null}
-            </div>
-
-            {editing ? (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="font-mono text-[8px] tracking-[0.18em] text-ink-4">ADD</span>
-                {(
-                  [
-                    ['dialogue', '台词'],
-                    ['action', '动作'],
-                    ['narration', '旁白'],
-                    ['stage', '场景'],
-                    ['audio', '音频'],
-                    ['gameplay', '玩法'],
-                  ] as const
-                ).map(([type, label]) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => addLine(beat, type)}
-                    className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-[10.5px] text-ink-3 transition-colors hover:border-accent/40 hover:text-accent"
-                  >
-                    <Plus size={9} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </section>
-        ))}
+              <BeatBlock
+                key={group.key}
+                scene={scene}
+                beat={group.items[0].beat}
+                index={group.items[0].index}
+                editing={editing}
+                sceneRoles={sceneRoles}
+              />
+            ),
+          );
+        })()}
       </div>
 
       {editing ? (

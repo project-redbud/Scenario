@@ -214,15 +214,26 @@ export function parseScript(text, options = {}) {
     };
   }
 
-  function startBeat(title) {
+  function startBeat(rawTitle) {
     if (!current) startScene('');
     const groups = current.groups;
     const last = groups[groups.length - 1];
     current.explicit = true;
-    if (last.lines.length === 0 && !last.title) {
-      last.title = (title || '').trim();
+
+    let title = (rawTitle || '').trim();
+    let branchGroup = '';
+    const branch = title.match(/^[[【]\s*分支\s*[\]】]\s*(.*)$/);
+    if (branch) {
+      title = branch[1].trim() || '分支';
+      // 紧挨着的分支沿用同一组；遇到普通分镜则另起一组
+      branchGroup = last.branchGroup || createId('g');
+    }
+
+    if (last.lines.length === 0 && !last.title && !last.branchGroup) {
+      last.title = title;
+      if (branchGroup) last.branchGroup = branchGroup;
     } else {
-      groups.push({ title: (title || '').trim(), lines: [] });
+      groups.push({ title, lines: [], ...(branchGroup ? { branchGroup } : {}) });
     }
   }
 
@@ -329,7 +340,12 @@ export function parseScript(text, options = {}) {
     if (current.explicit) {
       built = current.groups
         .filter((g) => g.lines.length > 0 || g.title)
-        .map((g) => ({ id: createId('b'), title: g.title || '', lines: g.lines }));
+        .map((g) => ({
+          id: createId('b'),
+          title: g.title || '',
+          lines: g.lines,
+          ...(g.branchGroup ? { branchGroup: g.branchGroup } : {}),
+        }));
     } else {
       built = autoSplit(rawLines).map((group) => ({ id: createId('b'), title: '', lines: group }));
     }
@@ -576,7 +592,10 @@ export function serializeScene(scene, options = {}) {
   }
 
   (scene.beats || []).forEach((beat, index) => {
-    out.push(`--- ${beat.title || `分镜 ${pad2(index + 1)}`}`);
+    const label = beat.branchGroup
+      ? `[分支] ${beat.title || '分支'}`
+      : beat.title || `分镜 ${pad2(index + 1)}`;
+    out.push(`--- ${label}`);
     for (const line of beat.lines || []) {
       if (line.type === 'gameplay' && line.gameplay && GAMEPLAY_BY_KEY[line.gameplay.kind]) {
         const type = GAMEPLAY_BY_KEY[line.gameplay.kind];
