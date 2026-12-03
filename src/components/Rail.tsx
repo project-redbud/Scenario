@@ -3,10 +3,13 @@ import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import type { Scene } from '../types';
 import { aliasColor, characterByName, cn, pad2, primaryRole, sceneAlias, sceneStats } from '../lib/utils';
+import { effectiveCastRoles } from '../../shared/cast-roles.js';
 import { Avatar } from './ui';
 
 export function Rail({ scene, scriptId }: { scene: Scene; scriptId: string }) {
   const { script, spoilerGuard } = useStore();
+  const effective = script ? effectiveCastRoles(script.scenes) : {};
+  const sceneRoles = effective[scene.id] || {};
   const active = useScrollSpy(scene.beats.map((beat) => `beat-${beat.id}`));
   const stats = sceneStats(scene);
 
@@ -33,7 +36,7 @@ export function Rail({ scene, scriptId }: { scene: Scene; scriptId: string }) {
               const color = alias ? aliasColor(alias) : character?.color || '#7d7668';
               const role = alias
                 ? '身份未明'
-                : (scene.castRoles?.[name] || '').trim() || primaryRole(character) || '未标注身份';
+                : sceneRoles[name]?.role || primaryRole(character) || '未标注身份';
               return (
                 <div
                   key={name}

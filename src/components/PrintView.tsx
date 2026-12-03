@@ -3,6 +3,7 @@ import { useStore } from '../lib/store';
 import { href, navigate } from '../lib/hooks';
 import { characterByName, pad2, primaryRole, scriptStats } from '../lib/utils';
 import { LineView } from './Line';
+import { effectiveCastRoles } from '../../shared/cast-roles.js';
 import { Button } from './ui';
 
 /** 打印 / 另存 PDF：整部剧本连续排版，屏幕上是预览，打印时按场景分页 */
@@ -11,6 +12,7 @@ export function PrintView({ scriptId }: { scriptId: string }) {
   if (!script) return null;
 
   const stats = scriptStats(script);
+  const effectiveRoles = effectiveCastRoles(script.scenes);
 
   const print = () => {
     const root = document.documentElement;
@@ -99,7 +101,7 @@ export function PrintView({ scriptId }: { scriptId: string }) {
                 {scene.cast
                   .map((name) => {
                     const role =
-                      (scene.castRoles?.[name] || '').trim() ||
+                      effectiveRoles[scene.id]?.[name]?.role ||
                       primaryRole(characterByName(script, name));
                     return role ? `${name}（${role}）` : name;
                   })

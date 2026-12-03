@@ -91,6 +91,8 @@ copy /y "shared\scene-merge.js" "%OUT%\shared\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "shared\gameplay.js" "%OUT%\shared\" >nul
 if errorlevel 1 goto :copyfail
+copy /y "shared\cast-roles.js" "%OUT%\shared\" >nul
+if errorlevel 1 goto :copyfail
 copy /y "scripts\seed.mjs" "%OUT%\scripts\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "scripts\sample-script.txt" "%OUT%\scripts\" >nul

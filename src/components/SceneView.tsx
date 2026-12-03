@@ -17,6 +17,7 @@ import {
   characterByName,
   cn,
   flashElement,
+  identitiesOf,
   pad2,
   primaryRole,
   sceneAlias,
@@ -24,9 +25,11 @@ import {
   takePendingLine,
 } from '../lib/utils';
 import { href } from '../lib/hooks';
+import { effectiveCastRoles } from '../../shared/cast-roles.js';
 import { Avatar, Button, Chip, IconButton, useToast } from './ui';
 import { LineEditor, LineView } from './Line';
 import { SceneTextDialog } from './SceneTextDialog';
+import { RoleBatchDialog } from './RoleBatchDialog';
 
 interface Props {
   sceneId: string;
@@ -38,7 +41,10 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
   const { script, scriptId, actions, spoilerGuard, toggleSpoilerGuard } = useStore();
   const toast = useToast();
   const [textOpen, setTextOpen] = useState(false);
+  const [roleBatchOpen, setRoleBatchOpen] = useState(false);
   const scene = script?.scenes.find((item) => item.id === sceneId);
+  const effectiveRoles = script ? effectiveCastRoles(script.scenes) : {};
+  const sceneRoles = (scene ? effectiveRoles[scene.id] : null) || {};
   const index = script ? script.scenes.findIndex((item) => item.id === sceneId) : -1;
 
   useEffect(() => {
@@ -144,7 +150,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
         </div>
 
         {editing ? (
-          <SceneForm scene={scene} />
+          <SceneForm scene={scene} roles={sceneRoles} onOpenBatch={() => setRoleBatchOpen(true)} />
         ) : (
           <>
             <h1 className="mt-2.5 text-[31px] font-semibold leading-[1.18] tracking-[-0.022em] text-ink sm:text-[38px]">
@@ -173,7 +179,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                   const alias = spoilerGuard ? sceneAlias(scene, name) : '';
                   const shown = alias || name;
                   const color = alias ? aliasColor(alias) : character?.color || '#7d7668';
-                  const role = alias ? '' : scene.castRoles?.[name] || primaryRole(character);
+                  const role = alias ? '' : sceneRoles[name]?.role || primaryRole(character);
                   return (
                     <span
                       key={name}
@@ -289,7 +295,7 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
                     key={line.id}
                     line={line}
                     character={characterByName(script, line.speaker)}
-                    sceneRole={scene.castRoles?.[line.speaker]}
+                    sceneRole={sceneRoles[line.speaker]?.role}
                     guard={spoilerGuard}
                   />
                 ),
@@ -409,6 +415,12 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
       </p>
 
       <SceneTextDialog open={textOpen} scene={scene} onClose={() => setTextOpen(false)} />
+
+      <RoleBatchDialog
+        open={roleBatchOpen}
+        initialCharacter={scene.cast[0]}
+        onClose={() => setRoleBatchOpen(false)}
+      />
     </div>
   );
 }
@@ -424,7 +436,15 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function SceneForm({ scene }: { scene: Scene }) {
+function SceneForm({
+  scene,
+  roles,
+  onOpenBatch,
+}: {
+  scene: Scene;
+  roles: Record<string, { role: string; sceneId: string }>;
+  onOpenBatch: () => void;
+}) {
   const { script, scriptId, actions } = useStore();
   if (!script) return null;
 
@@ -511,17 +531,43 @@ function SceneForm({ scene }: { scene: Scene }) {
           <div className="mt-3 space-y-1.5 rounded-xl border border-line bg-surface-2/40 p-2.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="font-mono text-[8.5px] tracking-[0.16em] text-ink-4">本场身份</span>
-              <span className="text-[9.5px] text-ink-4">只影响这一场，角色档案里的身份轨迹不变</span>
+              <div className="flex items-center gap-2">
+                <span className="text-[9.5px] text-ink-4">留空自动沿用上一场</span>
+                <button
+                  type="button"
+                  onClick={onOpenBatch}
+                  className="text-[9.5px] text-accent transition-colors hover:underline"
+                >
+                  批量设置…
+                </button>
+              </div>
             </div>
             {scene.cast.map((name) => {
-              const base = primaryRole(characterByName(script, name));
+              const character = characterByName(script, name);
+              const base = primaryRole(character);
+              const inherited = roles[name];
+              const sourceIndex = inherited
+                ? script.scenes.findIndex((item) => item.id === inherited.sceneId)
+                : -1;
+              const explicit = Boolean(String(scene.castRoles?.[name] || '').trim());
+              const placeholder = explicit
+                ? ''
+                : inherited
+                  ? `继承第 ${pad2(sourceIndex + 1)} 场：${inherited.role}`
+                  : base
+                    ? `档案：${base}`
+                    : '未设置身份';
+              const suggestions = identitiesOf(character).filter((identity) =>
+                identity.role.trim(),
+              );
               return (
                 <label key={name} className="flex items-center gap-2">
                   <span className="w-[76px] shrink-0 truncate text-[11px] text-ink-2">{name}</span>
                   <input
                     className="field !py-1 !text-[11.5px]"
                     value={scene.castRoles?.[name] || ''}
-                    placeholder={base ? `沿用档案：${base}` : '未设置身份'}
+                    placeholder={placeholder}
+                    list={`role-options-${name}`}
                     onChange={(event) => {
                       const value = event.target.value;
                       const next = { ...(scene.castRoles || {}) };
@@ -530,6 +576,13 @@ function SceneForm({ scene }: { scene: Scene }) {
                       patch({ castRoles: next });
                     }}
                   />
+                  <datalist id={`role-options-${name}`}>
+                    {suggestions.map((identity) => (
+                      <option key={identity.id} value={identity.role}>
+                        {identity.name}
+                      </option>
+                    ))}
+                  </datalist>
                 </label>
               );
             })}

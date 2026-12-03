@@ -104,6 +104,8 @@ interface Actions {
   moveLine: (sceneId: string, beatId: string, lineId: string, dir: -1 | 1) => void;
   importScript: (incoming: Script, mode: ImportMode) => void;
   mergeScript: (incoming: Script, plan: MergePlanItem[]) => void;
+  /** 批量设置/清除某角色在若干场次里的本场身份（一次 mutation，一步撤销） */
+  setCastRole: (sceneIds: string[], name: string, role: string | null) => void;
   /** 整场文本编辑：用解析结果替换某场，保留场景 id，并补齐新出现的角色 */
   replaceScene: (next: Scene) => void;
   ensureCharacter: (name: string, sceneId?: string) => void;
@@ -796,6 +798,25 @@ export function StoreProvider({
     [mutate],
   );
 
+  const setCastRole = useCallback<Actions['setCastRole']>(
+    (sceneIds, name, role) => {
+      const targets = new Set(sceneIds);
+      if (!targets.size || !name.trim()) return;
+      mutate((prev) => ({
+        ...prev,
+        scenes: prev.scenes.map((scene) => {
+          if (!targets.has(scene.id)) return scene;
+          const castRoles = { ...(scene.castRoles || {}) };
+          const value = String(role || '').trim();
+          if (value) castRoles[name] = value;
+          else delete castRoles[name];
+          return { ...scene, castRoles };
+        }),
+      }));
+    },
+    [mutate],
+  );
+
   const replaceScene = useCallback<Actions['replaceScene']>(
     (next) =>
       mutate((prev) => {
@@ -909,6 +930,7 @@ export function StoreProvider({
       importScript,
       mergeScript,
       replaceScene,
+      setCastRole,
       ensureCharacter,
     }),
     [
@@ -932,6 +954,7 @@ export function StoreProvider({
       importScript,
       mergeScript,
       replaceScene,
+      setCastRole,
       ensureCharacter,
     ],
   );
