@@ -13,6 +13,34 @@ export function countChars(text: string | undefined): number {
   return (text || '').replace(/\s/g, '').length;
 }
 
+/** 把分镜按「普通 / 分支组 / 条件」分组，供场景页与打印稿共用 */
+export function groupBeats(beats: Beat[]): Array<{
+  key: string;
+  branch?: string;
+  condition?: boolean;
+  items: Array<{ beat: Beat; index: number }>;
+}> {
+  const groups: Array<{
+    key: string;
+    branch?: string;
+    condition?: boolean;
+    items: Array<{ beat: Beat; index: number }>;
+  }> = [];
+  beats.forEach((beat, index) => {
+    const item = { beat, index };
+    const last = groups[groups.length - 1];
+    if (beat.branchGroup) {
+      if (last?.branch === beat.branchGroup) last.items.push(item);
+      else groups.push({ key: beat.branchGroup, branch: beat.branchGroup, items: [item] });
+    } else if (beat.condition) {
+      groups.push({ key: beat.id, condition: true, items: [item] });
+    } else {
+      groups.push({ key: beat.id, items: [item] });
+    }
+  });
+  return groups;
+}
+
 export function sceneStats(scene: Scene): Stats {
   const stats: Stats = {
     scenes: 1,

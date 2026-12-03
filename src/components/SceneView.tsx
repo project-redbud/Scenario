@@ -17,6 +17,7 @@ import {
   characterByName,
   cn,
   flashElement,
+  groupBeats,
   identitiesOf,
   pad2,
   primaryRole,
@@ -219,55 +220,35 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
       ) : null}
 
       <div className="script-body mt-8 space-y-12">
-        {(() => {
-          const groups: Array<{
-            key: string;
-            branch?: string;
-            condition?: boolean;
-            items: Array<{ beat: (typeof scene.beats)[number]; index: number }>;
-          }> = [];
-          scene.beats.forEach((beat, index) => {
-            const item = { beat, index };
-            const last = groups[groups.length - 1];
-            if (beat.branchGroup) {
-              if (last?.branch === beat.branchGroup) last.items.push(item);
-              else groups.push({ key: beat.branchGroup, branch: beat.branchGroup, items: [item] });
-            } else if (beat.condition) {
-              groups.push({ key: beat.id, condition: true, items: [item] });
-            } else {
-              groups.push({ key: beat.id, items: [item] });
-            }
-          });
-          return groups.map((group) =>
-            group.condition ? (
-              <ConditionBlock
-                key={group.key}
-                scene={scene}
-                beat={group.items[0].beat}
-                index={group.items[0].index}
-                editing={editing}
-                sceneRoles={sceneRoles}
-              />
-            ) : group.branch ? (
-              <BranchGroup
-                key={group.key}
-                scene={scene}
-                items={group.items}
-                editing={editing}
-                sceneRoles={sceneRoles}
-              />
-            ) : (
-              <BeatBlock
-                key={group.key}
-                scene={scene}
-                beat={group.items[0].beat}
-                index={group.items[0].index}
-                editing={editing}
-                sceneRoles={sceneRoles}
-              />
-            ),
-          );
-        })()}
+        {groupBeats(scene.beats).map((group) =>
+          group.condition ? (
+            <ConditionBlock
+              key={group.key}
+              scene={scene}
+              beat={group.items[0].beat}
+              index={group.items[0].index}
+              editing={editing}
+              sceneRoles={sceneRoles}
+            />
+          ) : group.branch ? (
+            <BranchGroup
+              key={group.key}
+              scene={scene}
+              items={group.items}
+              editing={editing}
+              sceneRoles={sceneRoles}
+            />
+          ) : (
+            <BeatBlock
+              key={group.key}
+              scene={scene}
+              beat={group.items[0].beat}
+              index={group.items[0].index}
+              editing={editing}
+              sceneRoles={sceneRoles}
+            />
+          ),
+        )}
       </div>
 
       {editing ? (

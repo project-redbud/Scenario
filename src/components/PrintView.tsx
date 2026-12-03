@@ -1,10 +1,30 @@
 import { ArrowLeft, Printer } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { href, navigate } from '../lib/hooks';
-import { characterByName, pad2, primaryRole, scriptStats } from '../lib/utils';
+import { characterByName, groupBeats, pad2, primaryRole, scriptStats } from '../lib/utils';
+import type { Beat } from '../types';
 import { LineView } from './Line';
 import { effectiveCastRoles } from '../../shared/cast-roles.js';
 import { Button } from './ui';
+
+function PrintBeatLines({ beat }: { beat: Beat }) {
+  const { script, spoilerGuard } = useStore();
+  return (
+    <div className="space-y-1.5">
+      {beat.lines.map((line) => (
+        <LineView
+          key={line.id}
+          line={line}
+          character={characterByName(script, line.speaker)}
+          guard={spoilerGuard}
+        />
+      ))}
+      {beat.lines.length === 0 ? (
+        <p className="text-[11px] text-ink-4">（本镜暂无内容）</p>
+      ) : null}
+    </div>
+  );
+}
 
 /** 打印 / 另存 PDF：整部剧本连续排版，屏幕上是预览，打印时按场景分页 */
 export function PrintView({ scriptId }: { scriptId: string }) {
@@ -114,26 +134,66 @@ export function PrintView({ scriptId }: { scriptId: string }) {
             ) : null}
 
             <div className="mt-5 space-y-6">
-              {scene.beats.map((beat, bi) => (
-                <div key={beat.id}>
-                  <h3 className="mb-2 font-mono text-[9px] tracking-[0.2em] text-ink-4">
-                    {pad2(bi + 1)} · {(beat.title || '未命名分镜').toUpperCase()}
-                  </h3>
-                  <div className="space-y-1.5">
-                    {beat.lines.map((line) => (
-                      <LineView
-                        key={line.id}
-                        line={line}
-                        character={characterByName(script, line.speaker)}
-                        guard={spoilerGuard}
-                      />
-                    ))}
-                    {beat.lines.length === 0 ? (
-                      <p className="text-[11px] text-ink-4">（本镜暂无内容）</p>
-                    ) : null}
+              {groupBeats(scene.beats).map((group) => {
+                if (group.branch) {
+                  return (
+                    <div key={group.key} className="border-l-2 border-[#0f9488]/60 pl-4">
+                      <div className="mb-2 flex items-baseline gap-2">
+                        <span className="border border-[#0f9488]/50 px-1 py-[1px] font-mono text-[8.5px] font-semibold tracking-[0.14em] text-[#0f9488]">
+                          分支
+                        </span>
+                        <span className="text-[9.5px] text-ink-4">
+                          {group.items.length} 支 · 择一进入
+                        </span>
+                      </div>
+                      {group.items.map(({ beat }, branchIndex) => (
+                        <div key={beat.id} className={branchIndex ? 'mt-3' : ''}>
+                          <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span className="font-mono text-[9px] font-semibold tracking-[0.1em] text-[#0f9488]">
+                              分支 {pad2(branchIndex + 1)}
+                            </span>
+                            <span className="text-[11.5px] font-medium text-ink">
+                              {beat.title || '未命名分支'}
+                            </span>
+                          </div>
+                          <PrintBeatLines beat={beat} />
+                        </div>
+                      ))}
+                    </div>
+                  );
+                }
+
+                if (group.condition) {
+                  const { beat } = group.items[0];
+                  return (
+                    <div
+                      key={group.key}
+                      className="border-l-2 border-dashed border-[#b45309]/70 pl-4"
+                    >
+                      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="border border-[#b45309]/50 px-1 py-[1px] font-mono text-[8.5px] font-semibold tracking-[0.14em] text-[#b45309]">
+                          条件
+                        </span>
+                        <span className="text-[11.5px] font-medium text-ink">
+                          {beat.title || '未命名条件'}
+                        </span>
+                        <span className="text-[9px] text-ink-4">满足时播放</span>
+                      </div>
+                      <PrintBeatLines beat={beat} />
+                    </div>
+                  );
+                }
+
+                const { beat, index } = group.items[0];
+                return (
+                  <div key={group.key}>
+                    <h3 className="mb-2 font-mono text-[9px] tracking-[0.2em] text-ink-4">
+                      {pad2(index + 1)} · {(beat.title || '未命名分镜').toUpperCase()}
+                    </h3>
+                    <PrintBeatLines beat={beat} />
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {scene.beats.length === 0 ? (
                 <p className="text-[11px] text-ink-4">（本场暂无分镜）</p>
               ) : null}
