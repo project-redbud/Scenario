@@ -424,3 +424,16 @@
   font-weight: 600;
   color: var(--c-ink);
 }
+
+.wiki-body .wiki-link-local {
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+}
+
+.wiki-body .wiki-link-missing {
+  color: var(--c-ink-4);
+  text-decoration: underline dashed;
+  text-decoration-color: var(--c-line-strong);
+  text-underline-offset: 2px;
+  cursor: help;
+}

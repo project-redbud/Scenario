@@ -26,7 +26,7 @@ import {
 import { href, navigate } from '../lib/hooks';
 import type { LoreEntry, WikiSearchResult, WikiStatus } from '../types';
 import { cn, formatDate } from '../lib/utils';
-import { WikiText } from './WikiText';
+import { WikiText, normalizeWikiTitle, type WikiLinkResolver } from './WikiText';
 import { Button, IconButton, Modal, ModalHeader, useToast } from './ui';
 
 const BODY_PLACEHOLDER = [
@@ -96,6 +96,24 @@ export function LoreView({ entryId }: { entryId?: string }) {
 
   const selected = entries.find((entry) => entry.id === entryId) || null;
   const editing = Boolean(selected && editFor === selected.id);
+
+  const localLinks = useMemo(() => {
+    const map = new Map<string, LoreEntry>();
+    for (const entry of entries) map.set(normalizeWikiTitle(entry.title), entry);
+    return map;
+  }, [entries]);
+
+  const resolveLink = useCallback<WikiLinkResolver>(
+    (title) => {
+      const hit = localLinks.get(normalizeWikiTitle(title));
+      return hit ? { href: href.lore(hit.id), title: hit.title } : null;
+    },
+    [localLinks],
+  );
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [entryId]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -307,6 +325,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
               draft={draft}
               onChange={setDraft}
               busy={busy}
+              resolveLink={resolveLink}
               onCancel={() => setEditFor(null)}
               onSave={() => void save()}
             />
@@ -374,7 +393,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
 
               <div className="px-6 py-5">
                 {selected.body.trim() ? (
-                  <WikiText text={selected.body} baseUrl={selected.wiki?.baseUrl} />
+                  <WikiText text={selected.body} baseUrl={selected.wiki?.baseUrl} resolveLink={resolveLink} />
                 ) : (
                   <p className="text-[11.5px] text-ink-4">
                     {selected.source === 'wiki' ? '词条没有内容' : '还没有写内容 · 点右上「编辑」'}
@@ -415,12 +434,14 @@ function LoreEditor({
   draft,
   onChange,
   busy,
+  resolveLink,
   onCancel,
   onSave,
 }: {
   draft: { title: string; body: string; tags: string };
   onChange: (value: { title: string; body: string; tags: string }) => void;
   busy: boolean;
+  resolveLink?: WikiLinkResolver;
   onCancel: () => void;
   onSave: () => void;
 }) {
@@ -461,7 +482,7 @@ function LoreEditor({
         <div className="min-h-0 overflow-y-auto p-4">
           <div className="mb-2 font-mono text-[9px] tracking-[0.18em] text-ink-4">预览</div>
           {draft.body.trim() ? (
-            <WikiText text={draft.body} />
+            <WikiText text={draft.body} resolveLink={resolveLink} />
           ) : (
             <p className="text-[11px] text-ink-4">左边写内容，这里实时预览。</p>
           )}

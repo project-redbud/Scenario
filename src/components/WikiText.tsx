@@ -9,6 +9,18 @@ import { cn } from '../lib/utils';
 
 const FILE_PREFIX = /^(file|image|文件|图像)\s*:/i;
 
+/** 内链匹配本地设定；返回 null 表示本地没有，回落到源 wiki */
+export type WikiLinkResolver = (target: string) => { href: string; title: string } | null;
+
+/** 词条名归一化：下划线当空格、去多余空白、忽略大小写 */
+export function normalizeWikiTitle(title: string): string {
+  return String(title || '')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 function decodeEntities(input: string): string {
   return input
     .replace(/&nbsp;/g, ' ')
@@ -63,16 +75,36 @@ function renderFile(inner: string, baseUrl?: string): ReactNode {
   );
 }
 
-function renderWikiLink(inner: string, baseUrl?: string): ReactNode {
+function renderWikiLink(
+  inner: string,
+  baseUrl?: string,
+  resolveLink?: WikiLinkResolver,
+): ReactNode {
   const [targetRaw, ...rest] = inner.split('|');
-  const target = targetRaw.trim();
+  // [[词条#小节|显示]] 只按词条匹配
+  const target = targetRaw.split('#')[0].trim();
   if (/^(category|分类)\s*:/i.test(target)) return null;
   if (FILE_PREFIX.test(target)) return renderFile(inner, baseUrl);
   const label = (rest.length ? rest[rest.length - 1] : target).trim() || target;
+
+  const local = resolveLink?.(target);
+  if (local) {
+    return (
+      <a
+        key={inner}
+        href={local.href}
+        className="wiki-link wiki-link-local"
+        title={`本地设定：${local.title}`}
+      >
+        {label}
+      </a>
+    );
+  }
+
   const href = siteLink(baseUrl, target);
   if (!href) {
     return (
-      <span key={inner} className="wiki-link" title="原文来自 MediaWiki">
+      <span key={inner} className="wiki-link-missing" title="本地没有这条设定">
         {label}
       </span>
     );
@@ -91,7 +123,11 @@ function renderWikiLink(inner: string, baseUrl?: string): ReactNode {
   );
 }
 
-function renderInline(text: string, baseUrl?: string): ReactNode[] {
+function renderInline(
+  text: string,
+  baseUrl?: string,
+  resolveLink?: WikiLinkResolver,
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   const pattern =
     /('''[\s\S]+?'''|''[\s\S]+?''|<nowiki>[\s\S]*?<\/nowiki>|\[\[[^\]]+\]\]|\[https?:\/\/[^\]]+\]|<br\s*\/?>|\{\{[^{}]*\}\})/gi;
@@ -110,13 +146,17 @@ function renderInline(text: string, baseUrl?: string): ReactNode[] {
     last = match.index + token.length;
 
     if (token.startsWith("'''")) {
-      nodes.push(<strong key={`b${key++}`}>{renderInline(token.slice(3, -3), baseUrl)}</strong>);
+      nodes.push(<strong key={`b${key++}`}>{renderInline(token.slice(3, -3), baseUrl, resolveLink)}</strong>);
     } else if (token.startsWith("''")) {
-      nodes.push(<em key={`i${key++}`}>{renderInline(token.slice(2, -2), baseUrl)}</em>);
+      nodes.push(<em key={`i${key++}`}>{renderInline(token.slice(2, -2), baseUrl, resolveLink)}</em>);
     } else if (token.startsWith('<nowiki>')) {
       pushText(stripTags(token.slice(8, -9)));
     } else if (token.startsWith('[[')) {
-      nodes.push(<span key={`l${key++}`}>{renderWikiLink(token.slice(2, -2), baseUrl)}</span>);
+      nodes.push(
+        <span key={`l${key++}`}>{
+          renderWikiLink(token.slice(2, -2), baseUrl, resolveLink)
+        }</span>,
+      );
     } else if (/^\[https?:\/\//i.test(token)) {
       const inner = token.slice(1, -1).trim();
       const space = inner.search(/\s/);
@@ -263,10 +303,13 @@ export function WikiText({
   text,
   baseUrl,
   className,
+  resolveLink,
 }: {
   text: string;
   baseUrl?: string;
   className?: string;
+  /** 内链优先匹配本地设定 */
+  resolveLink?: WikiLinkResolver;
 }) {
   const blocks = parseBlocks(stripComments(text || ''));
   return (
@@ -277,7 +320,7 @@ export function WikiText({
           const Tag = (level <= 2 ? 'h2' : level === 3 ? 'h3' : 'h4') as 'h2';
           return (
             <Tag key={index} className={`wiki-h${Math.min(level, 4)}`}>
-              {renderInline(block.text || '', baseUrl)}
+              {renderInline(block.text || '', baseUrl, resolveLink)}
             </Tag>
           );
         }
@@ -305,7 +348,7 @@ export function WikiText({
                     <span className="mt-[3px] w-3 shrink-0 text-right font-mono text-[10px] text-ink-4">
                       {marker}
                     </span>
-                    <span className="min-w-0">{renderInline(item.text, baseUrl)}</span>
+                    <span className="min-w-0">{renderInline(item.text, baseUrl, resolveLink)}</span>
                   </div>
                 );
               })}
@@ -318,7 +361,7 @@ export function WikiText({
               <table className="wiki-table">
                 {block.caption ? (
                   <caption className="pb-1.5 text-left text-[11px] text-ink-4">
-                    {renderInline(block.caption, baseUrl)}
+                    {renderInline(block.caption, baseUrl, resolveLink)}
                   </caption>
                 ) : null}
                 <tbody>
@@ -326,9 +369,9 @@ export function WikiText({
                     <tr key={rowIndex}>
                       {row.cells.map((cell, cellIndex) =>
                         row.header ? (
-                          <th key={cellIndex}>{renderInline(cell, baseUrl)}</th>
+                          <th key={cellIndex}>{renderInline(cell, baseUrl, resolveLink)}</th>
                         ) : (
-                          <td key={cellIndex}>{renderInline(cell, baseUrl)}</td>
+                          <td key={cellIndex}>{renderInline(cell, baseUrl, resolveLink)}</td>
                         ),
                       )}
                     </tr>
@@ -340,7 +383,7 @@ export function WikiText({
         }
         return (
           <p key={index} className="wiki-p">
-            {renderInline(block.text || '', baseUrl)}
+            {renderInline(block.text || '', baseUrl, resolveLink)}
           </p>
         );
       })}
