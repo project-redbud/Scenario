@@ -475,3 +475,15 @@
 .wiki-body .wiki-template-block {
   margin: 0.65rem 0;
 }
+
+.wiki-body .wiki-redirect {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px dashed var(--c-line-strong);
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--c-ink-3);
+}

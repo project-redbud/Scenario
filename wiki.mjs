@@ -245,8 +245,15 @@ export async function fetchPage(title) {
   }
   const parse = data?.parse;
   if (typeof parse?.wikitext !== 'string') throw new Error('MediaWiki 没有返回词条内容');
+
+  // action=parse&redirects=1 会把重定向解析到目标页；标题不同就说明这个词条是重定向
+  const resolved = parse.title || name;
+  const same = resolved.replace(/_/g, ' ').trim().toLowerCase() === name.replace(/_/g, ' ').trim().toLowerCase();
   return {
-    title: parse.title || name,
+    // 绑定仍用请求的标题（别名），这样 [[别名]] 能在本地命中
+    title: name,
+    resolvedTitle: resolved,
+    redirected: !same,
     wikitext: String(parse.wikitext ?? ''),
     revisionId: parse.revid ?? null,
   };

@@ -405,7 +405,38 @@ export function WikiText({
   /** 内链优先匹配本地设定 */
   resolveLink?: WikiLinkResolver;
 }) {
-  const blocks = parseBlocks(stripComments(text || ''));
+  const source = stripComments(text || '');
+  const redirect = source
+    .trimStart()
+    .match(/^#(?:redirect|重定向)\s*:?\s*\[\[\s*([^\]|]+)(?:\|[^\]]*)?\]\]/i);
+
+  if (redirect) {
+    const target = redirect[1].trim();
+    const local = resolveLink?.(target);
+    const href = local?.href ?? siteLink(baseUrl, target);
+    return (
+      <div className={cn('wiki-body', className)}>
+        <div className="wiki-redirect">
+          <span className="font-mono text-[9px] tracking-[0.14em] text-ink-4">REDIRECT</span>
+          <span>本条目重定向到</span>
+          {href ? (
+            <a
+              href={href}
+              target={local ? undefined : '_blank'}
+              rel={local ? undefined : 'noreferrer'}
+              className={local ? 'wiki-link wiki-link-local' : 'wiki-link'}
+            >
+              {target}
+            </a>
+          ) : (
+            <span className="font-medium text-ink-2">{target}</span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const blocks = parseBlocks(source);
   return (
     <div className={cn('wiki-body', className)}>
       {blocks.map((block, index) => {

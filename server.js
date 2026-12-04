@@ -1060,7 +1060,13 @@ const server = http.createServer(async (req, res) => {
           ...existing,
           title: page.title,
           body: page.wikitext,
-          wiki: { ...existing.wiki, revisionId: page.revisionId, fetchedAt: stamp },
+          wiki: {
+            ...existing.wiki,
+            page: page.title,
+            target: page.redirected ? page.resolvedTitle : undefined,
+            revisionId: page.revisionId,
+            fetchedAt: stamp,
+          },
           updatedAt: stamp,
         };
         await saveLore({
@@ -1078,6 +1084,7 @@ const server = http.createServer(async (req, res) => {
         tags: [],
         wiki: {
           page: page.title,
+          target: page.redirected ? page.resolvedTitle : undefined,
           baseUrl: status.siteRoot,
           revisionId: page.revisionId,
           fetchedAt: stamp,
@@ -1117,6 +1124,8 @@ const server = http.createServer(async (req, res) => {
           body: page.wikitext,
           wiki: {
             ...entry.wiki,
+            page: page.title,
+            target: page.redirected ? page.resolvedTitle : undefined,
             baseUrl: status.siteRoot || entry.wiki.baseUrl,
             revisionId: page.revisionId,
             fetchedAt: stamp,

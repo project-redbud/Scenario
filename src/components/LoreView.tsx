@@ -351,6 +351,11 @@ export function LoreView({ entryId }: { entryId?: string }) {
                             WIKI
                           </span>
                           <span>词条：{selected.wiki?.page}</span>
+                          {selected.wiki?.target ? (
+                            <span className="text-[#b45309]">
+                              · 重定向到 {selected.wiki.target}
+                            </span>
+                          ) : null}
                           {selected.wiki?.revisionId ? <span>· rev {selected.wiki.revisionId}</span> : null}
                           {selected.wiki?.fetchedAt ? (
                             <span>· 拉取于 {formatDate(selected.wiki.fetchedAt)}</span>

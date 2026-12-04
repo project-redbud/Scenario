@@ -188,6 +188,8 @@ export interface Stats {
 
 export interface LoreWikiRef {
   page: string;
+  /** 词条是重定向时，解析后的目标词条 */
+  target?: string;
   baseUrl: string;
   revisionId?: number | null;
   fetchedAt: string;
