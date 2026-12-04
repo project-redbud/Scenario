@@ -437,3 +437,41 @@
   text-underline-offset: 2px;
   cursor: help;
 }
+
+.wiki-body .wiki-chip-local {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--c-accent) 35%, transparent);
+  color: var(--c-accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.wiki-body .wiki-chip-external {
+  border-style: dashed;
+  color: var(--c-ink-3);
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.wiki-body a.wiki-chip:hover {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.wiki-body .wiki-template {
+  display: inline;
+}
+
+.wiki-body .wiki-template-params {
+  margin-left: 6px;
+  font-size: 12.5px;
+  color: var(--c-ink-3);
+  line-height: 1.8;
+}
+
+.wiki-body .wiki-template-key {
+  color: var(--c-ink-4);
+}
+
+.wiki-body .wiki-template-block {
+  margin: 0.65rem 0;
+}

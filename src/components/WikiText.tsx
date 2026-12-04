@@ -123,6 +123,92 @@ function renderWikiLink(
   );
 }
 
+interface TemplateParam {
+  key: string;
+  value: string;
+}
+
+/** 把 {{模板|键=值|位置参数}} 拆成名称与参数 */
+function parseTemplate(inner: string): { name: string; params: TemplateParam[] } {
+  const parts = inner.split('|');
+  const name = parts[0]
+    .trim()
+    .replace(/^(模板|template)\s*:/i, '')
+    .trim();
+  const params: TemplateParam[] = [];
+  for (const raw of parts.slice(1)) {
+    const piece = raw.trim();
+    if (!piece) continue;
+    const eq = piece.indexOf('=');
+    if (eq > 0) {
+      params.push({ key: piece.slice(0, eq).trim(), value: piece.slice(eq + 1).trim() });
+    } else {
+      params.push({ key: '', value: piece });
+    }
+  }
+  return { name: name || '未知模板', params };
+}
+
+function renderTemplate(
+  token: string,
+  baseUrl?: string,
+  resolveLink?: WikiLinkResolver,
+): ReactNode {
+  const { name, params } = parseTemplate(token.slice(2, -2));
+
+  // 本地是否拉过这个模板：原名 / Template: / 模板: 三种写法都试
+  const candidates = [name, `Template:${name}`, `模板:${name}`];
+  let local: { href: string; title: string } | null = null;
+  for (const candidate of candidates) {
+    const hit = resolveLink?.(candidate);
+    if (hit) {
+      local = hit;
+      break;
+    }
+  }
+
+  const href = local ? local.href : siteLink(baseUrl, `Template:${name}`);
+  const chipClass = local ? 'wiki-chip wiki-chip-local' : href ? 'wiki-chip wiki-chip-external' : 'wiki-chip';
+  const title = local
+    ? `本地模板：${local.title}`
+    : href
+      ? `在 wiki 打开模板：Template:${name}`
+      : '这个模板既没有本地条目，也没有配置 wiki 地址';
+
+  const badge = href ? (
+    <a
+      href={href}
+      target={local ? undefined : '_blank'}
+      rel={local ? undefined : 'noreferrer'}
+      className={chipClass}
+      title={title}
+    >
+      模板 · {name}
+    </a>
+  ) : (
+    <span className={chipClass} title={title}>
+      模板 · {name}
+    </span>
+  );
+
+  if (!params.length) return badge;
+
+  return (
+    <span className="wiki-template">
+      {badge}
+      <span className="wiki-template-params">
+        {params.map((param, index) => (
+          <span key={index}>
+            {index ? ' · ' : ''}
+            {param.key ? <span className="wiki-template-key">{param.key}：</span> : null}
+            {param.value}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 function renderInline(
   text: string,
   baseUrl?: string,
@@ -170,16 +256,7 @@ function renderInline(
     } else if (/^<br/i.test(token)) {
       nodes.push(<br key={`br${key++}`} />);
     } else if (token.startsWith('{{')) {
-      const name = token
-        .slice(2, -2)
-        .split('|')[0]
-        .trim()
-        .replace(/^模板\s*:/, '');
-      nodes.push(
-        <span key={`c${key++}`} className="wiki-chip" title="模板需要在 MediaWiki 里查看">
-          模板 · {name || '未知'}
-        </span>,
-      );
+      nodes.push(<span key={`c${key++}`}>{renderTemplate(token, baseUrl, resolveLink)}</span>);
     }
   }
   pushText(text.slice(last));
@@ -187,7 +264,7 @@ function renderInline(
 }
 
 interface WikiBlock {
-  type: 'heading' | 'paragraph' | 'list' | 'table' | 'rule';
+  type: 'heading' | 'paragraph' | 'list' | 'table' | 'rule' | 'template';
   level?: number;
   text?: string;
   items?: Array<{ depth: number; ordered: boolean; text: string }>;
@@ -293,6 +370,23 @@ function parseBlocks(source: string): WikiBlock[] {
       continue;
     }
 
+    // 独占一行的模板（含多行参数）单独成块，避免和正文挤在一起
+    if (line.trim().startsWith('{{')) {
+      let buffer = line;
+      let end = i;
+      while (!/\}\}\s*$/.test(buffer) && end + 1 < lines.length && end - i < 20) {
+        end += 1;
+        buffer += `\n${lines[end]}`;
+      }
+      const matched = buffer.trim().match(/^(\{\{[\s\S]*?\}\})([\s\S]*)$/);
+      if (matched && !matched[2].trim()) {
+        flush();
+        blocks.push({ type: 'template', text: matched[1] });
+        i = end;
+        continue;
+      }
+    }
+
     paragraph.push(line.trim());
   }
   flush();
@@ -325,6 +419,13 @@ export function WikiText({
           );
         }
         if (block.type === 'rule') return <hr key={index} className="my-5 border-line" />;
+        if (block.type === 'template') {
+          return (
+            <div key={index} className="wiki-template-block">
+              {renderTemplate(block.text || '', baseUrl, resolveLink)}
+            </div>
+          );
+        }
         if (block.type === 'list') {
           const counters = new Map<number, number>();
           return (
