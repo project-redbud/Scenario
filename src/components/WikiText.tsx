@@ -1,0 +1,353 @@
+import type { ReactNode } from 'react';
+import { cn } from '../lib/utils';
+
+/**
+ * MediaWiki 语法的一个实用子集：
+ * 标题 / 粗斜体 / 内部链接 / 外链 / 列表 / 表格 / 模板占位 / 文件图 / 换行。
+ * 不追求完整实现，目标是把设定词条读起来像 wiki，同时不给 XSS 留口子。
+ */
+
+const FILE_PREFIX = /^(file|image|文件|图像)\s*:/i;
+
+function decodeEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function stripTags(input: string): string {
+  return input.replace(/<[^>]+>/g, '');
+}
+
+function siteLink(baseUrl: string | undefined, target: string): string | undefined {
+  if (!baseUrl) return undefined;
+  return `${baseUrl}/index.php?title=${encodeURIComponent(target.replace(/\s+/g, '_'))}`;
+}
+
+function fileUrl(baseUrl: string | undefined, name: string): string | undefined {
+  // 只对来自 wiki 的条目走图片代理；本地条目没有来源站点
+  if (!baseUrl) return undefined;
+  return `/api/wiki/file?name=${encodeURIComponent(name)}`;
+}
+
+/** [[File:图.png|thumb|300px|说明]] */
+function renderFile(inner: string, baseUrl?: string): ReactNode {
+  const parts = inner.split('|').map((part) => part.trim());
+  const name = parts[0].replace(FILE_PREFIX, '').trim();
+  const caption = parts.filter((part) => part && !/^\d+px$/.test(part) && !/^(thumb|缩略图|frame|right|left|center)$/i.test(part) && part !== name).pop();
+  const src = fileUrl(baseUrl, name);
+  if (!src) {
+    return (
+      <span key={inner} className="wiki-chip" title="需要配置 MediaWiki 地址才能显示图片">
+        图片 · {name}
+      </span>
+    );
+  }
+  return (
+    <span className="my-2 block">
+      <img
+        src={src}
+        alt={caption || name}
+        loading="lazy"
+        className="max-w-full rounded-lg border border-line"
+        referrerPolicy="no-referrer"
+      />
+      {caption ? (
+        <span className="mt-1 block text-[10.5px] text-ink-4">{caption}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function renderWikiLink(inner: string, baseUrl?: string): ReactNode {
+  const [targetRaw, ...rest] = inner.split('|');
+  const target = targetRaw.trim();
+  if (/^(category|分类)\s*:/i.test(target)) return null;
+  if (FILE_PREFIX.test(target)) return renderFile(inner, baseUrl);
+  const label = (rest.length ? rest[rest.length - 1] : target).trim() || target;
+  const href = siteLink(baseUrl, target);
+  if (!href) {
+    return (
+      <span key={inner} className="wiki-link" title="原文来自 MediaWiki">
+        {label}
+      </span>
+    );
+  }
+  return (
+    <a
+      key={inner}
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="wiki-link"
+      title={`在 wiki 打开：${target}`}
+    >
+      {label}
+    </a>
+  );
+}
+
+function renderInline(text: string, baseUrl?: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const pattern =
+    /('''[\s\S]+?'''|''[\s\S]+?''|<nowiki>[\s\S]*?<\/nowiki>|\[\[[^\]]+\]\]|\[https?:\/\/[^\]]+\]|<br\s*\/?>|\{\{[^{}]*\}\})/gi;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  const pushText = (value: string) => {
+    if (!value) return;
+    nodes.push(<span key={`t${key++}`}>{decodeEntities(value)}</span>);
+  };
+
+  while ((match = pattern.exec(text))) {
+    pushText(text.slice(last, match.index));
+    const token = match[0];
+    last = match.index + token.length;
+
+    if (token.startsWith("'''")) {
+      nodes.push(<strong key={`b${key++}`}>{renderInline(token.slice(3, -3), baseUrl)}</strong>);
+    } else if (token.startsWith("''")) {
+      nodes.push(<em key={`i${key++}`}>{renderInline(token.slice(2, -2), baseUrl)}</em>);
+    } else if (token.startsWith('<nowiki>')) {
+      pushText(stripTags(token.slice(8, -9)));
+    } else if (token.startsWith('[[')) {
+      nodes.push(<span key={`l${key++}`}>{renderWikiLink(token.slice(2, -2), baseUrl)}</span>);
+    } else if (/^\[https?:\/\//i.test(token)) {
+      const inner = token.slice(1, -1).trim();
+      const space = inner.search(/\s/);
+      const href = space > 0 ? inner.slice(0, space) : inner;
+      const label = space > 0 ? inner.slice(space + 1).trim() : href;
+      nodes.push(
+        <a key={`e${key++}`} href={href} target="_blank" rel="noreferrer" className="wiki-link">
+          {label || href}
+        </a>,
+      );
+    } else if (/^<br/i.test(token)) {
+      nodes.push(<br key={`br${key++}`} />);
+    } else if (token.startsWith('{{')) {
+      const name = token
+        .slice(2, -2)
+        .split('|')[0]
+        .trim()
+        .replace(/^模板\s*:/, '');
+      nodes.push(
+        <span key={`c${key++}`} className="wiki-chip" title="模板需要在 MediaWiki 里查看">
+          模板 · {name || '未知'}
+        </span>,
+      );
+    }
+  }
+  pushText(text.slice(last));
+  return nodes;
+}
+
+interface WikiBlock {
+  type: 'heading' | 'paragraph' | 'list' | 'table' | 'rule';
+  level?: number;
+  text?: string;
+  items?: Array<{ depth: number; ordered: boolean; text: string }>;
+  rows?: Array<{ header: boolean; cells: string[] }>;
+  caption?: string;
+}
+
+function splitCell(raw: string): string {
+  const value = raw.trim();
+  // 去掉 | style="..." | 这样的属性段
+  const attr = value.match(/^([^|]*\|)(?=[^|]*$)/);
+  if (attr && /(?:=|\bstyle\b|\bclass\b|\bcolspan\b|\browspan\b)/i.test(attr[1])) {
+    return value.slice(attr[1].length).trim();
+  }
+  return value;
+}
+
+function parseBlocks(source: string): WikiBlock[] {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const blocks: WikiBlock[] = [];
+  let paragraph: string[] = [];
+
+  const flush = () => {
+    if (!paragraph.length) return;
+    blocks.push({ type: 'paragraph', text: paragraph.join(' ') });
+    paragraph = [];
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
+    const line = raw.replace(/\s+$/, '');
+
+    if (!line.trim()) {
+      flush();
+      continue;
+    }
+    if (/^__[A-Z]+__$/.test(line.trim())) continue;
+    if (/^<!--[\s\S]*?-->$/.test(line.trim())) continue;
+
+    const heading = line.match(/^(={1,6})\s*(.+?)\s*\1$/);
+    if (heading) {
+      flush();
+      blocks.push({ type: 'heading', level: heading[1].length, text: heading[2] });
+      continue;
+    }
+
+    if (/^-{4,}$/.test(line.trim())) {
+      flush();
+      blocks.push({ type: 'rule' });
+      continue;
+    }
+
+    if (/^[*#;:]/.test(line)) {
+      flush();
+      const items: WikiBlock['items'] = [];
+      let index = i;
+      while (index < lines.length && /^[*#;:]/.test(lines[index])) {
+        const marker = lines[index].match(/^[*#;:]+/)?.[0] || '*';
+        const content = lines[index].slice(marker.length).replace(/^\s+/, '');
+        items.push({
+          depth: marker.length,
+          ordered: marker[marker.length - 1] === '#',
+          text: content,
+        });
+        index += 1;
+      }
+      blocks.push({ type: 'list', items });
+      i = index - 1;
+      continue;
+    }
+
+    if (line.trim().startsWith('{|')) {
+      flush();
+      const rows: Array<{ header: boolean; cells: string[] }> = [];
+      let caption = '';
+      let current: { header: boolean; cells: string[] } | null = null;
+      let index = i + 1;
+      for (; index < lines.length; index += 1) {
+        const row = lines[index].trim();
+        if (row.startsWith('|}')) break;
+        if (row.startsWith('|+')) {
+          caption = row.slice(2).replace(/^[^|]*\|/, '').trim();
+          continue;
+        }
+        if (row.startsWith('|-')) {
+          current = { header: false, cells: [] };
+          rows.push(current);
+          continue;
+        }
+        if (!row.startsWith('!') && !row.startsWith('|')) continue;
+        const header = row.startsWith('!');
+        if (!current) {
+          current = { header, cells: [] };
+          rows.push(current);
+        }
+        const body = row.slice(1);
+        const parts = body.split(header ? '!!' : '||');
+        parts.forEach((part) => current!.cells.push(splitCell(part)));
+        if (header) current.header = true;
+      }
+      blocks.push({ type: 'table', rows, caption });
+      i = index;
+      continue;
+    }
+
+    paragraph.push(line.trim());
+  }
+  flush();
+  return blocks;
+}
+
+export function WikiText({
+  text,
+  baseUrl,
+  className,
+}: {
+  text: string;
+  baseUrl?: string;
+  className?: string;
+}) {
+  const blocks = parseBlocks(stripComments(text || ''));
+  return (
+    <div className={cn('wiki-body', className)}>
+      {blocks.map((block, index) => {
+        if (block.type === 'heading') {
+          const level = block.level || 2;
+          const Tag = (level <= 2 ? 'h2' : level === 3 ? 'h3' : 'h4') as 'h2';
+          return (
+            <Tag key={index} className={`wiki-h${Math.min(level, 4)}`}>
+              {renderInline(block.text || '', baseUrl)}
+            </Tag>
+          );
+        }
+        if (block.type === 'rule') return <hr key={index} className="my-5 border-line" />;
+        if (block.type === 'list') {
+          const counters = new Map<number, number>();
+          return (
+            <div key={index} className="my-3 space-y-1">
+              {(block.items || []).map((item, itemIndex) => {
+                let marker = '•';
+                if (item.ordered) {
+                  const next = (counters.get(item.depth) || 0) + 1;
+                  counters.set(item.depth, next);
+                  marker = `${next}.`;
+                } else {
+                  counters.set(item.depth, 0);
+                  marker = item.depth > 1 ? '–' : '•';
+                }
+                return (
+                  <div
+                    key={itemIndex}
+                    className="flex gap-2 text-[14.5px] leading-[1.9] text-ink-2"
+                    style={{ paddingLeft: (item.depth - 1) * 16 }}
+                  >
+                    <span className="mt-[3px] w-3 shrink-0 text-right font-mono text-[10px] text-ink-4">
+                      {marker}
+                    </span>
+                    <span className="min-w-0">{renderInline(item.text, baseUrl)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        }
+        if (block.type === 'table') {
+          return (
+            <div key={index} className="my-4 overflow-x-auto">
+              <table className="wiki-table">
+                {block.caption ? (
+                  <caption className="pb-1.5 text-left text-[11px] text-ink-4">
+                    {renderInline(block.caption, baseUrl)}
+                  </caption>
+                ) : null}
+                <tbody>
+                  {(block.rows || []).map((row, rowIndex) => (
+                    <tr key={rowIndex}>
+                      {row.cells.map((cell, cellIndex) =>
+                        row.header ? (
+                          <th key={cellIndex}>{renderInline(cell, baseUrl)}</th>
+                        ) : (
+                          <td key={cellIndex}>{renderInline(cell, baseUrl)}</td>
+                        ),
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        return (
+          <p key={index} className="wiki-p">
+            {renderInline(block.text || '', baseUrl)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function stripComments(source: string): string {
+  return source.replace(/<!--[\s\S]*?-->/g, '');
+}

@@ -41,6 +41,7 @@ import { SitesView } from './components/SitesView';
 import { SiteView } from './components/SiteView';
 import { TopBar, type Crumb } from './components/TopBar';
 import { TrashView } from './components/TrashView';
+import { LoreView } from './components/LoreView';
 import { Button, IconButton, ToastProvider, useToast } from './components/ui';
 
 function LoadingScreen() {
@@ -445,6 +446,8 @@ function Shell({
   const crumbs: Crumb[] = [{ label: '站点', href: href.sites() }];
   if (route.name === 'trash') {
     crumbs.push({ label: '归档' });
+  } else if (route.name === 'lore') {
+    crumbs.push({ label: '设定集' });
   } else {
     if (siteNode) crumbs.push({ label: siteNode.name, href: href.site(siteNode.id) });
     if (projectNode) crumbs.push({ label: projectNode.name, href: href.project(projectNode.id) });
@@ -466,6 +469,8 @@ function Shell({
     const parts: string[] = [];
     if (route.name === 'trash') {
       parts.push('归档', '剧本工作台');
+    } else if (route.name === 'lore') {
+      parts.push('设定集', '剧本工作台');
     } else if (route.name === 'script' && script) {
       if (route.view === 'scene' && currentScene) {
         parts.push(currentScene.title, script.meta.title);
@@ -539,6 +544,7 @@ function Shell({
           ) : null}
 
           {route.name === 'trash' ? <TrashView /> : null}
+          {route.name === 'lore' ? <LoreView entryId={route.entryId} /> : null}
 
           {route.name === 'site' ? (
             siteNode ? (

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   Archive,
+  BookMarked,
   Building2,
   ChevronRight,
   FileText,
@@ -322,6 +323,14 @@ export function SidebarInner({
         ) : null}
 
         <div className="mt-6 border-t border-line pt-3">
+          <NavItem
+            href={href.lore()}
+            active={route.name === 'lore'}
+            icon={<BookMarked size={14} />}
+            onNavigate={onNavigate}
+          >
+            设定集
+          </NavItem>
           <NavItem
             href={href.trash()}
             active={route.name === 'trash'}

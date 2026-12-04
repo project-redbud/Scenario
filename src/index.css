@@ -341,3 +341,86 @@
     page-break-after: avoid;
   }
 }
+
+/* ---------------- 设定集 / Wiki 渲染 ---------------- */
+
+.wiki-body {
+  color: var(--c-ink-2);
+  font-size: 14.5px;
+  line-height: 1.95;
+}
+
+.wiki-body .wiki-p {
+  margin: 0 0 0.7rem;
+}
+
+.wiki-body .wiki-h1,
+.wiki-body .wiki-h2 {
+  margin: 1.6rem 0 0.6rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--c-line);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--c-ink);
+}
+
+.wiki-body .wiki-h3 {
+  margin: 1.3rem 0 0.5rem;
+  font-size: 15.5px;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+
+.wiki-body .wiki-h4 {
+  margin: 1rem 0 0.4rem;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c-ink-2);
+}
+
+.wiki-body .wiki-link {
+  color: var(--c-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--c-accent) 35%, transparent);
+  transition: text-decoration-color 120ms ease;
+}
+
+.wiki-body .wiki-link:hover {
+  text-decoration-color: var(--c-accent);
+}
+
+.wiki-body .wiki-chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px;
+  padding: 1px 5px;
+  border: 1px dashed var(--c-line-strong);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--c-ink-4);
+  vertical-align: 1px;
+}
+
+.wiki-body .wiki-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.wiki-body .wiki-table th,
+.wiki-body .wiki-table td {
+  border: 1px solid var(--c-line);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.wiki-body .wiki-table th {
+  background: var(--c-surface-2);
+  font-weight: 600;
+  color: var(--c-ink);
+}

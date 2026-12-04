@@ -14,3 +14,5 @@ data/.auth-secret
 .DS_Store
 Thumbs.db
 .workbuddy/
+data/wiki.json
+data/wiki-session.json

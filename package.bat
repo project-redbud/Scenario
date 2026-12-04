@@ -85,6 +85,8 @@ xcopy "dist\*" "%OUT%\dist\" /E /I /Q /Y >nul
 if errorlevel 1 goto :copyfail
 copy /y "server.js" "%OUT%\" >nul
 if errorlevel 1 goto :copyfail
+copy /y "wiki.mjs" "%OUT%\" >nul
+if errorlevel 1 goto :copyfail
 copy /y "shared\parser.js" "%OUT%\shared\" >nul
 if errorlevel 1 goto :copyfail
 copy /y "shared\scene-merge.js" "%OUT%\shared\" >nul

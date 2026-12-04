@@ -1,5 +1,8 @@
 import type {
   Library,
+  LoreEntry,
+  WikiSearchResult,
+  WikiStatus,
   ProjectNode,
   Script,
   ScriptSummary,
@@ -402,4 +405,90 @@ export async function uploadAudio(file: File): Promise<{ url: string; size: numb
   });
   const data = await parseJson<{ ok: boolean; url: string; size: number }>(response);
   return { url: data.url, size: data.size };
+}
+
+/* ---------------- 设定集 / MediaWiki ---------------- */
+
+export async function fetchLore(): Promise<{ entries: LoreEntry[]; updatedAt: string }> {
+  const response = await fetch('/api/lore', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+  return parseJson<{ entries: LoreEntry[]; updatedAt: string }>(response);
+}
+
+export async function createLore(input: {
+  title: string;
+  body: string;
+  tags?: string[];
+}): Promise<LoreEntry> {
+  const response = await fetch('/api/lore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return parseJson<LoreEntry>(response);
+}
+
+export async function updateLore(
+  id: string,
+  input: { title: string; body: string; tags?: string[] },
+): Promise<LoreEntry> {
+  const response = await fetch(`/api/lore/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return parseJson<LoreEntry>(response);
+}
+
+export async function deleteLore(id: string): Promise<void> {
+  const response = await fetch(`/api/lore/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await parseJson<{ ok: boolean }>(response);
+}
+
+export async function importLore(title: string): Promise<LoreEntry> {
+  const response = await fetch('/api/lore/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  return parseJson<LoreEntry>(response);
+}
+
+export async function syncLore(id: string): Promise<LoreEntry> {
+  const response = await fetch(`/api/lore/${encodeURIComponent(id)}/sync`, { method: 'POST' });
+  return parseJson<LoreEntry>(response);
+}
+
+export async function fetchWikiStatus(verify = false): Promise<WikiStatus> {
+  const response = await fetch(`/api/wiki/status${verify ? '?verify=1' : ''}`, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  return parseJson<WikiStatus>(response);
+}
+
+export async function wikiLogin(input: {
+  baseUrl: string;
+  username: string;
+  password?: string;
+}): Promise<WikiStatus> {
+  const response = await fetch('/api/wiki/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  return parseJson<WikiStatus>(response);
+}
+
+export async function wikiLogout(): Promise<WikiStatus> {
+  const response = await fetch('/api/wiki/logout', { method: 'POST' });
+  return parseJson<WikiStatus>(response);
+}
+
+export async function wikiSearch(q: string): Promise<WikiSearchResult[]> {
+  const response = await fetch(`/api/wiki/search?q=${encodeURIComponent(q)}`, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  const data = await parseJson<{ results: WikiSearchResult[] }>(response);
+  return data.results || [];
 }

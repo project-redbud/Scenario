@@ -14,11 +14,13 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { CHARACTER_COLORS, serializeScript } from './shared/parser.js';
 import { GAMEPLAY_BY_KEY } from './shared/gameplay.js';
+import * as wiki from './wiki.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(ROOT, 'dist');
 const DATA_DIR = path.join(ROOT, 'data');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+const LORE_FILE = path.join(DATA_DIR, 'lore.json');
 const SCRIPTS_DIR = path.join(DATA_DIR, 'scripts');
 const LEGACY_SCRIPT_FILE = path.join(DATA_DIR, 'script.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
@@ -478,6 +480,35 @@ async function saveLibrary(library) {
   await atomicWrite(LIBRARY_FILE, library);
 }
 
+let loreCache = null;
+
+async function getLore() {
+  if (loreCache) return loreCache;
+  try {
+    const raw = JSON.parse(await fs.readFile(LORE_FILE, 'utf8'));
+    loreCache = raw && Array.isArray(raw.entries) ? raw : { version: 1, updatedAt: '', entries: [] };
+  } catch {
+    loreCache = { version: 1, updatedAt: '', entries: [] };
+  }
+  return loreCache;
+}
+
+async function saveLore(next) {
+  next.updatedAt = nowIso();
+  loreCache = next;
+  await atomicWrite(LORE_FILE, next);
+}
+
+function normalizeLoreFields(input, prev = null) {
+  const title = asText(input?.title ?? prev?.title, 120).trim() || '未命名设定';
+  const body = asText(input?.body ?? prev?.body, 200000);
+  const rawTags = input?.tags ?? prev?.tags ?? [];
+  const tags = Array.isArray(rawTags)
+    ? [...new Set(rawTags.map((tag) => asText(tag, 40).trim()).filter(Boolean))].slice(0, 12)
+    : [];
+  return { title, body, tags };
+}
+
 async function migrateToLibrary() {
   let script = null;
   try {
@@ -923,6 +954,198 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname.startsWith('/api/') && !isAuthorized(req)) {
       throw new HttpError(401, '未授权：请先输入访问密钥');
+    }
+
+    /* ---------------- 设定集：MediaWiki 与本地条目 ---------------- */
+
+    if (pathname === '/api/wiki/status' && req.method === 'GET') {
+      const verify = url.searchParams.get('verify') === '1';
+      sendJson(res, 200, await wiki.getStatus({ verify }));
+      return;
+    }
+
+    if (pathname === '/api/wiki/login' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      try {
+        sendJson(res, 200, await wiki.login(body));
+      } catch (error) {
+        throw new HttpError(400, error.message || '登录失败');
+      }
+      return;
+    }
+
+    if (pathname === '/api/wiki/logout' && req.method === 'POST') {
+      sendJson(res, 200, await wiki.logout());
+      return;
+    }
+
+    if (pathname === '/api/wiki/search' && req.method === 'GET') {
+      const q = url.searchParams.get('q') || '';
+      try {
+        sendJson(res, 200, { results: await wiki.searchPages(q) });
+      } catch (error) {
+        throw new HttpError(502, error.message || '搜索失败');
+      }
+      return;
+    }
+
+    if (pathname === '/api/wiki/file' && req.method === 'GET') {
+      const name = url.searchParams.get('name') || '';
+      try {
+        const file = await wiki.fetchFile(name);
+        res.writeHead(200, {
+          'Content-Type': file.contentType,
+          'Cache-Control': 'private, max-age=600',
+        });
+        res.end(file.body);
+      } catch (error) {
+        throw new HttpError(404, error.message || '取图失败');
+      }
+      return;
+    }
+
+    if (pathname === '/api/wiki/page' && req.method === 'GET') {
+      const title = url.searchParams.get('title') || '';
+      try {
+        sendJson(res, 200, await wiki.fetchPage(title));
+      } catch (error) {
+        throw new HttpError(502, error.message || '取词条失败');
+      }
+      return;
+    }
+
+    if (pathname === '/api/lore' && req.method === 'GET') {
+      const lore = await getLore();
+      sendJson(res, 200, { entries: lore.entries, updatedAt: lore.updatedAt });
+      return;
+    }
+
+    if (pathname === '/api/lore' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const lore = await getLore();
+      const stamp = nowIso();
+      const entry = {
+        id: newId('lore_'),
+        source: 'local',
+        ...normalizeLoreFields(body),
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      await saveLore({ ...lore, entries: [entry, ...lore.entries] });
+      sendJson(res, 201, entry);
+      return;
+    }
+
+    if (pathname === '/api/lore/import' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const pageTitle = String(body.title || '').trim();
+      if (!pageTitle) throw new HttpError(400, '请填写词条名');
+      let page;
+      try {
+        page = await wiki.fetchPage(pageTitle);
+      } catch (error) {
+        throw new HttpError(502, error.message || '取词条失败');
+      }
+      const status = await wiki.getStatus();
+      const lore = await getLore();
+      const stamp = nowIso();
+      const existing = lore.entries.find(
+        (entry) =>
+          entry.source === 'wiki' &&
+          entry.wiki?.page === page.title &&
+          entry.wiki?.baseUrl === status.siteRoot,
+      );
+      if (existing) {
+        const next = {
+          ...existing,
+          title: page.title,
+          body: page.wikitext,
+          wiki: { ...existing.wiki, revisionId: page.revisionId, fetchedAt: stamp },
+          updatedAt: stamp,
+        };
+        await saveLore({
+          ...lore,
+          entries: lore.entries.map((entry) => (entry.id === next.id ? next : entry)),
+        });
+        sendJson(res, 200, next);
+        return;
+      }
+      const entry = {
+        id: newId('lore_'),
+        source: 'wiki',
+        title: page.title,
+        body: page.wikitext,
+        tags: [],
+        wiki: {
+          page: page.title,
+          baseUrl: status.siteRoot,
+          revisionId: page.revisionId,
+          fetchedAt: stamp,
+        },
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      await saveLore({ ...lore, entries: [entry, ...lore.entries] });
+      sendJson(res, 201, entry);
+      return;
+    }
+
+    const loreMatch = pathname.match(/^\/api\/lore\/([^/]+)(\/sync)?$/);
+    if (loreMatch) {
+      const loreId = decodeURIComponent(loreMatch[1]);
+      const wantSync = Boolean(loreMatch[2]);
+      const lore = await getLore();
+      const entry = lore.entries.find((item) => item.id === loreId);
+      if (!entry) throw new HttpError(404, '设定不存在');
+
+      if (wantSync) {
+        if (req.method !== 'POST') throw new HttpError(405, '同步请用 POST');
+        if (entry.source !== 'wiki' || !entry.wiki?.page) {
+          throw new HttpError(409, '本地设定不能从 MediaWiki 同步');
+        }
+        let page;
+        try {
+          page = await wiki.fetchPage(entry.wiki.page);
+        } catch (error) {
+          throw new HttpError(502, error.message || '同步失败');
+        }
+        const stamp = nowIso();
+        const next = {
+          ...entry,
+          title: page.title,
+          body: page.wikitext,
+          wiki: { ...entry.wiki, revisionId: page.revisionId, fetchedAt: stamp },
+          updatedAt: stamp,
+        };
+        await saveLore({
+          ...lore,
+          entries: lore.entries.map((item) => (item.id === loreId ? next : item)),
+        });
+        sendJson(res, 200, next);
+        return;
+      }
+
+      if (req.method === 'PUT') {
+        if (entry.source === 'wiki') {
+          throw new HttpError(409, 'MediaWiki 词条是只读的，请到 wiki 修改后再同步');
+        }
+        const body = await readJsonBody(req);
+        const next = { ...entry, ...normalizeLoreFields(body, entry), updatedAt: nowIso() };
+        await saveLore({
+          ...lore,
+          entries: lore.entries.map((item) => (item.id === loreId ? next : item)),
+        });
+        sendJson(res, 200, next);
+        return;
+      }
+
+      if (req.method === 'DELETE') {
+        await saveLore({ ...lore, entries: lore.entries.filter((item) => item.id !== loreId) });
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      throw new HttpError(405, '不支持的方法');
     }
 
     // 音频上传：请求体就是文件本身（不发 multipart），按 content-type / 文件名判断格式

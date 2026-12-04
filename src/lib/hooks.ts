@@ -9,6 +9,7 @@ export function parseHash(): Route {
   if (head === 'site' && id) return { name: 'site', siteId: id };
   if (head === 'project' && id) return { name: 'project', projectId: id };
   if (head === 'trash') return { name: 'trash' };
+  if (head === 'lore') return { name: 'lore', entryId: id };
   if (head === 'script' && id) {
     if (sub === 'scene' && sceneId) {
       return { name: 'script', scriptId: id, view: 'scene', sceneId, beatId };
@@ -36,6 +37,8 @@ export const href = {
     }`,
   characters: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/characters`,
   print: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/print`,
+  lore: (entryId?: string) =>
+    entryId ? `#/lore/${encodeURIComponent(entryId)}` : '#/lore',
 };
 
 export function navigate(path: string): void {

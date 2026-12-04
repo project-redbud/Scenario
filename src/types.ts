@@ -162,6 +162,7 @@ export interface TrashItem {
 
 export type Route =
   | { name: 'sites' }
+  | { name: 'lore'; entryId?: string }
   | { name: 'trash' }
   | { name: 'site'; siteId: string }
   | { name: 'project'; projectId: string }
@@ -181,4 +182,40 @@ export interface Stats {
   narration: number;
   action: number;
   words: number;
+}
+
+/* ---------------- 设定集 ---------------- */
+
+export interface LoreWikiRef {
+  page: string;
+  baseUrl: string;
+  revisionId?: number | null;
+  fetchedAt: string;
+}
+
+export interface LoreEntry {
+  id: string;
+  title: string;
+  source: 'wiki' | 'local';
+  body: string;
+  tags: string[];
+  wiki?: LoreWikiRef;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WikiStatus {
+  configured: boolean;
+  baseUrl: string;
+  siteRoot: string;
+  username: string;
+  hasPassword: boolean;
+  loggedIn: boolean;
+  user: string;
+  checkedAt: string;
+}
+
+export interface WikiSearchResult {
+  title: string;
+  snippet: string;
 }
