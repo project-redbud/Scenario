@@ -1110,11 +1110,17 @@ const server = http.createServer(async (req, res) => {
           throw new HttpError(502, error.message || '同步失败');
         }
         const stamp = nowIso();
+        const status = await wiki.getStatus();
         const next = {
           ...entry,
           title: page.title,
           body: page.wikitext,
-          wiki: { ...entry.wiki, revisionId: page.revisionId, fetchedAt: stamp },
+          wiki: {
+            ...entry.wiki,
+            baseUrl: status.siteRoot || entry.wiki.baseUrl,
+            revisionId: page.revisionId,
+            fetchedAt: stamp,
+          },
           updatedAt: stamp,
         };
         await saveLore({

@@ -3,6 +3,7 @@ import {
   BookMarked,
   Bot,
   CloudDownload,
+  ExternalLink,
   Link2,
   PencilLine,
   Plus,
@@ -49,6 +50,11 @@ const FILTERS = [
   { key: 'wiki', label: '来自 Wiki' },
   { key: 'local', label: '本地' },
 ] as const;
+
+function wikiPageUrl(wiki: { baseUrl: string; page: string }): string {
+  const base = wiki.baseUrl.replace(/\/+$/, '');
+  return `${base}/index.php?title=${encodeURIComponent(wiki.page.replace(/\s+/g, '_'))}`;
+}
 
 function excerpt(body: string): string {
   return body
@@ -380,6 +386,18 @@ export function LoreView({ entryId }: { entryId?: string }) {
                         编辑
                       </Button>
                     )}
+                    {selected.source === 'wiki' && selected.wiki?.baseUrl && selected.wiki?.page ? (
+                      <a
+                        href={wikiPageUrl(selected.wiki)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-line-strong bg-surface px-2.5 text-[12px] font-medium text-ink-2 transition-colors hover:border-ink-4 hover:bg-surface-2 hover:text-ink"
+                        title={`在 wiki 打开：${selected.wiki.page}`}
+                      >
+                        <ExternalLink size={11} />
+                        访问源
+                      </a>
+                    ) : null}
                     <IconButton
                       className="!h-7 !w-7 hover:!text-danger"
                       title="删除这条设定"
