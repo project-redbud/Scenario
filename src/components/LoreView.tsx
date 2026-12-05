@@ -23,11 +23,16 @@ import {
   wikiLogout,
   wikiSearch,
 } from '../lib/api';
-import { href, navigate } from '../lib/hooks';
+import { href, navigate, useScrollSpy } from '../lib/hooks';
 import { refreshLore, useLoreStore } from '../lib/loreStore';
 import type { LoreEntry, WikiSearchResult, WikiStatus } from '../types';
 import { cn, formatDate } from '../lib/utils';
-import { WikiText, normalizeWikiTitle, type WikiLinkResolver } from './WikiText';
+import {
+  WikiText,
+  extractWikiHeadings,
+  normalizeWikiTitle,
+  type WikiLinkResolver,
+} from './WikiText';
 import { Button, IconButton, Modal, ModalHeader, useToast } from './ui';
 
 const BODY_PLACEHOLDER = [
@@ -69,6 +74,12 @@ export function LoreView({ entryId }: { entryId?: string }) {
 
   const selected = entries.find((entry) => entry.id === entryId) || null;
   const editing = Boolean(selected && editFor === selected.id);
+  const headings = useMemo(
+    () => (selected ? extractWikiHeadings(selected.body) : []),
+    [selected],
+  );
+  const headingIds = useMemo(() => headings.map((heading) => heading.id), [headings]);
+  const activeHeading = useScrollSpy(headingIds);
 
   const localLinks = useMemo(() => {
     const map = new Map<string, LoreEntry>();
@@ -192,8 +203,8 @@ export function LoreView({ entryId }: { entryId?: string }) {
         </div>
       </header>
 
-      <div className="mt-6">
-        <main className="min-w-0">
+      <div className="mt-6 flex items-start gap-8">
+        <main className="min-w-0 flex-1">
           {error ? (
             <div className="rounded-xl border border-danger/25 bg-danger/5 px-4 py-3 text-[11.5px] text-danger">
               {error}
@@ -310,6 +321,37 @@ export function LoreView({ entryId }: { entryId?: string }) {
             </article>
           )}
         </main>
+
+        {!editing && headings.length ? (
+          <aside className="hidden w-[200px] shrink-0 xl:block">
+            <nav className="sticky top-14 max-h-[calc(100vh-3.5rem)] overflow-y-auto py-1 pr-1">
+              <div className="rule-label">目录</div>
+              <div className="mt-2 space-y-0.5">
+                {headings.map((heading) => (
+                  <button
+                    key={heading.id}
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById(heading.id)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                    className={cn(
+                      'block w-full truncate rounded-md py-1 pr-2 text-left text-[11.5px] transition-colors',
+                      activeHeading === heading.id
+                        ? 'bg-accent-soft font-medium text-accent'
+                        : 'text-ink-3 hover:bg-ink/5 hover:text-ink',
+                    )}
+                    style={{ paddingLeft: 8 + Math.max(0, heading.level - 2) * 10 }}
+                    title={heading.text}
+                  >
+                    {heading.text}
+                  </button>
+                ))}
+              </div>
+            </nav>
+          </aside>
+        ) : null}
       </div>
 
       <WikiConnectDialog

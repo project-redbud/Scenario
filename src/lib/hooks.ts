@@ -127,6 +127,11 @@ export function useScrollSpy(ids: string[], offset = 120): string {
         if (!el) continue;
         if (el.getBoundingClientRect().top - offset <= 0) current = id;
       }
+      // 滚到底时，最后几节可能永远到不了顶部，直接把最后一项判为当前
+      const doc = document.documentElement;
+      if (window.innerHeight + window.scrollY >= doc.scrollHeight - 4) {
+        current = ids[ids.length - 1] || current;
+      }
       setActive((prev) => (prev === current ? prev : current));
     };
     const onScroll = () => {

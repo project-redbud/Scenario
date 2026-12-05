@@ -267,6 +267,8 @@ interface WikiBlock {
   type: 'heading' | 'paragraph' | 'list' | 'table' | 'rule' | 'template';
   level?: number;
   text?: string;
+  /** 标题锚点（h-1、h-2…），目录与正文共用 */
+  slug?: string;
   items?: Array<{ depth: number; ordered: boolean; text: string }>;
   rows?: Array<{ header: boolean; cells: string[] }>;
   caption?: string;
@@ -286,6 +288,7 @@ function parseBlocks(source: string): WikiBlock[] {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   const blocks: WikiBlock[] = [];
   let paragraph: string[] = [];
+  let headingCount = 0;
 
   const flush = () => {
     if (!paragraph.length) return;
@@ -307,7 +310,13 @@ function parseBlocks(source: string): WikiBlock[] {
     const heading = line.match(/^(={1,6})\s*(.+?)\s*\1$/);
     if (heading) {
       flush();
-      blocks.push({ type: 'heading', level: heading[1].length, text: heading[2] });
+      headingCount += 1;
+      blocks.push({
+        type: 'heading',
+        level: heading[1].length,
+        text: heading[2],
+        slug: `h-${headingCount}`,
+      });
       continue;
     }
 
@@ -393,6 +402,34 @@ function parseBlocks(source: string): WikiBlock[] {
   return blocks;
 }
 
+export interface WikiHeading {
+  id: string;
+  level: number;
+  text: string;
+}
+
+/** 标题的纯文本：去掉链接、粗体、模板等标记 */
+function headingPlainText(text: string): string {
+  return text
+    .replace(/\{\{[^}]*\}\}/g, '')
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/'''|''/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 从 wikitext 收集标题，id 与正文渲染一致，用于右侧目录 */
+export function extractWikiHeadings(text: string): WikiHeading[] {
+  return parseBlocks(stripComments(text || ''))
+    .filter((block) => block.type === 'heading')
+    .map((block) => ({
+      id: `wiki-${block.slug}`,
+      level: block.level || 2,
+      text: headingPlainText(block.text || ''),
+    }));
+}
+
 export function WikiText({
   text,
   baseUrl,
@@ -444,7 +481,11 @@ export function WikiText({
           const level = block.level || 2;
           const Tag = (level <= 2 ? 'h2' : level === 3 ? 'h3' : 'h4') as 'h2';
           return (
-            <Tag key={index} className={`wiki-h${Math.min(level, 4)}`}>
+            <Tag
+              key={index}
+              id={block.slug ? `wiki-${block.slug}` : undefined}
+              className={`wiki-h${Math.min(level, 4)} scroll-mt-24`}
+            >
               {renderInline(block.text || '', baseUrl, resolveLink)}
             </Tag>
           );
