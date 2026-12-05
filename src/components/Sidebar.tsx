@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Archive,
   BookMarked,
@@ -6,12 +6,14 @@ import {
   ChevronRight,
   FileText,
   Layers,
+  Search,
   Users,
 } from 'lucide-react';
 import type { Route } from '../types';
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
+import { refreshLore, useLoreStore } from '../lib/loreStore';
 import { cn, pad2 } from '../lib/utils';
 
 function NavItem({
@@ -96,6 +98,21 @@ export function SidebarInner({
 }) {
   const { tree, findSite, findProject, findScript } = useWorkspace();
   const { script } = useStore();
+  const lore = useLoreStore();
+  const [loreQuery, setLoreQuery] = useState('');
+  const loreActiveId = route.name === 'lore' ? route.entryId : undefined;
+
+  useEffect(() => {
+    if (route.name === 'lore') void refreshLore();
+  }, [route.name]);
+
+  const filteredLore = useMemo(() => {
+    const q = loreQuery.trim().toLowerCase();
+    if (!q) return lore.entries;
+    return lore.entries.filter(
+      (entry) => entry.title.toLowerCase().includes(q) || entry.body.toLowerCase().includes(q),
+    );
+  }, [lore.entries, loreQuery]);
 
   if (!tree) return null;
 
@@ -318,6 +335,65 @@ export function SidebarInner({
                   <Building2 size={11} className="mt-0.5 shrink-0 text-ink-4" />
                 </a>
               ))}
+            </nav>
+          </>
+        ) : null}
+
+        {route.name === 'lore' ? (
+          <>
+            <div className="mt-5 flex items-center justify-between px-2 pb-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-4">
+                设定集
+              </span>
+              <span className="font-mono text-[10px] text-ink-4">{lore.entries.length}</span>
+            </div>
+            <div className="px-1">
+              <div className="relative">
+                <Search
+                  size={11}
+                  className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-4"
+                />
+                <input
+                  value={loreQuery}
+                  onChange={(event) => setLoreQuery(event.target.value)}
+                  placeholder="搜索词条"
+                  className="field !py-1 !pl-7 !text-[11px]"
+                  aria-label="搜索设定"
+                />
+              </div>
+            </div>
+            <nav className="mt-2 space-y-0.5">
+              {filteredLore.map((entry, index) => (
+                <a
+                  key={entry.id}
+                  href={href.lore(entry.id)}
+                  onClick={onNavigate}
+                  className={cn(
+                    'group flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-[12px] leading-[1.5] transition-colors',
+                    loreActiveId === entry.id
+                      ? 'bg-accent-soft font-medium text-accent'
+                      : 'text-ink-2 hover:bg-ink/5 hover:text-ink',
+                  )}
+                >
+                  <span className="mt-[2px] shrink-0 font-mono text-[9.5px] text-ink-4">
+                    {pad2(index + 1)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                  <span
+                    className="mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ background: entry.source === 'wiki' ? '#0f9488' : '#c9c2b2' }}
+                    title={entry.source === 'wiki' ? '来自 Wiki' : '本地设定'}
+                  />
+                </a>
+              ))}
+              {lore.loading && lore.entries.length === 0 ? (
+                <p className="px-2.5 text-[10.5px] text-ink-4">读取中…</p>
+              ) : null}
+              {!lore.loading && filteredLore.length === 0 ? (
+                <p className="px-2.5 text-[10.5px] text-ink-4">
+                  {lore.entries.length ? '没有匹配的词条' : '还没有设定'}
+                </p>
+              ) : null}
             </nav>
           </>
         ) : null}

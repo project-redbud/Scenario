@@ -15,7 +15,6 @@ import {
 import {
   createLore,
   deleteLore,
-  fetchLore,
   fetchWikiStatus,
   importLore,
   syncLore,
@@ -25,6 +24,7 @@ import {
   wikiSearch,
 } from '../lib/api';
 import { href, navigate } from '../lib/hooks';
+import { refreshLore, useLoreStore } from '../lib/loreStore';
 import type { LoreEntry, WikiSearchResult, WikiStatus } from '../types';
 import { cn, formatDate } from '../lib/utils';
 import { WikiText, normalizeWikiTitle, type WikiLinkResolver } from './WikiText';
@@ -45,35 +45,14 @@ const BODY_PLACEHOLDER = [
 const SYNTAX_HINT =
   "== 标题 == · '''粗体''' · ''斜体'' · [[词条|显示]] · [https://链接 文字] · * 列表 · {| 表格 |} · {{模板}} 显示为占位";
 
-const FILTERS = [
-  { key: 'all', label: '全部' },
-  { key: 'wiki', label: '来自 Wiki' },
-  { key: 'local', label: '本地' },
-] as const;
-
 function wikiPageUrl(wiki: { baseUrl: string; page: string }): string {
   const base = wiki.baseUrl.replace(/\/+$/, '');
   return `${base}/index.php?title=${encodeURIComponent(wiki.page.replace(/\s+/g, '_'))}`;
 }
 
-function excerpt(body: string): string {
-  return body
-    .replace(/\{\{[^}]*\}\}/g, '')
-    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
-    .replace(/'''|''/g, '')
-    .replace(/[=*#:|!{}[\]<>]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 52);
-}
-
 export function LoreView({ entryId }: { entryId?: string }) {
   const toast = useToast();
-  const [entries, setEntries] = useState<LoreEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('all');
+  const { entries, loading, error } = useLoreStore();
   const [status, setStatus] = useState<WikiStatus | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -81,24 +60,12 @@ export function LoreView({ entryId }: { entryId?: string }) {
   const [draft, setDraft] = useState({ title: '', body: '', tags: '' });
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
-    try {
-      const data = await fetchLore();
-      setEntries(data.entries);
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '读取设定集失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void refresh();
+    void refreshLore();
     fetchWikiStatus()
       .then(setStatus)
       .catch(() => setStatus(null));
-  }, [refresh]);
+  }, []);
 
   const selected = entries.find((entry) => entry.id === entryId) || null;
   const editing = Boolean(selected && editFor === selected.id);
@@ -121,15 +88,6 @@ export function LoreView({ entryId }: { entryId?: string }) {
     window.scrollTo({ top: 0 });
   }, [entryId]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return entries.filter((entry) => {
-      if (filter !== 'all' && entry.source !== filter) return false;
-      if (!q) return true;
-      return entry.title.toLowerCase().includes(q) || entry.body.toLowerCase().includes(q);
-    });
-  }, [entries, filter, query]);
-
   const startEdit = (entry: LoreEntry) => {
     setDraft({ title: entry.title, body: entry.body, tags: entry.tags.join('、') });
     setEditFor(entry.id);
@@ -139,7 +97,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
     setBusy(true);
     try {
       const entry = await createLore({ title: '未命名设定', body: '' });
-      await refresh();
+      await refreshLore(true);
       navigate(href.lore(entry.id));
       setDraft({ title: entry.title, body: '', tags: '' });
       setEditFor(entry.id);
@@ -163,7 +121,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
           .map((tag) => tag.trim())
           .filter(Boolean),
       });
-      await refresh();
+      await refreshLore(true);
       setEditFor(null);
       toast('已保存');
     } catch (err) {
@@ -177,7 +135,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
     setBusy(true);
     try {
       await syncLore(entry.id);
-      await refresh();
+      await refreshLore(true);
       toast(`已从「${entry.wiki?.page}」重新拉取`);
     } catch (err) {
       toast(err instanceof Error ? err.message : '同步失败', 'error');
@@ -190,7 +148,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
     if (!window.confirm(`删除设定「${entry.title}」？这一操作不会影响 MediaWiki 上的原词条。`)) return;
     try {
       await deleteLore(entry.id);
-      await refresh();
+      await refreshLore(true);
       navigate(href.lore());
       toast('已删除');
     } catch (err) {
@@ -199,7 +157,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
   };
 
   return (
-    <div className="anim-in mx-auto w-full max-w-[1280px]">
+    <div className="anim-in mx-auto w-full max-w-[1020px]">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-5">
         <div>
           <div className="rule-label">LORE</div>
@@ -234,81 +192,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
         </div>
       </header>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
-        <aside className="min-w-0">
-          <div className="relative">
-            <Search size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索标题或正文"
-              className="field !py-1.5 !pl-8 !text-[11.5px]"
-            />
-          </div>
-          <div className="mt-2 flex gap-1">
-            {FILTERS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setFilter(item.key)}
-                className={cn(
-                  'rounded-md px-2 py-1 text-[10.5px] transition-colors',
-                  filter === item.key
-                    ? 'bg-accent-soft text-accent'
-                    : 'text-ink-3 hover:bg-ink/5 hover:text-ink',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-            <span className="ml-auto self-center font-mono text-[9px] text-ink-4">
-              {filtered.length} 条
-            </span>
-          </div>
-
-          <div className="mt-3 space-y-1">
-            {loading ? (
-              <p className="px-2 py-6 text-center text-[11px] text-ink-4">读取中…</p>
-            ) : null}
-            {!loading && filtered.length === 0 ? (
-              <p className="px-2 py-6 text-center text-[11px] text-ink-4">
-                {entries.length ? '没有匹配的设定' : '还没有设定 · 从 Wiki 拉取或新建一条'}
-              </p>
-            ) : null}
-            {filtered.map((entry) => (
-              <a
-                key={entry.id}
-                href={href.lore(entry.id)}
-                className={cn(
-                  'block rounded-lg border px-2.5 py-2 transition-colors',
-                  entry.id === entryId
-                    ? 'border-accent/35 bg-accent-soft/60'
-                    : 'border-transparent hover:border-line hover:bg-surface',
-                )}
-              >
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={cn(
-                      'rounded px-1 py-[1px] font-mono text-[8px] tracking-[0.1em]',
-                      entry.source === 'wiki'
-                        ? 'bg-[#0f9488]/12 text-[#0f9488]'
-                        : 'bg-ink/5 text-ink-4',
-                    )}
-                  >
-                    {entry.source === 'wiki' ? 'WIKI' : 'LOCAL'}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-ink-2">
-                    {entry.title}
-                  </span>
-                </div>
-                <div className="mt-0.5 truncate text-[9.5px] text-ink-4">
-                  {excerpt(entry.body) || '（空）'}
-                </div>
-              </a>
-            ))}
-          </div>
-        </aside>
-
+      <div className="mt-6">
         <main className="min-w-0">
           {error ? (
             <div className="rounded-xl border border-danger/25 bg-danger/5 px-4 py-3 text-[11.5px] text-danger">
@@ -320,7 +204,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
             <div className="grid h-full min-h-[320px] place-items-center rounded-2xl border border-dashed border-line-strong bg-surface-2/40 px-6 py-10 text-center">
               <div>
                 <BookMarked size={20} className="mx-auto text-ink-4" />
-                <p className="mt-3 text-[13px] text-ink-3">选择左侧条目，或新建一条</p>
+                <p className="mt-3 text-[13px] text-ink-3">从导航选择词条，或新建一条</p>
                 <p className="mt-1.5 text-[10.5px] leading-relaxed text-ink-4">
                   Wiki 词条只读，改完在 wiki 上改，再点「同步」重新拉取。
                 </p>
@@ -444,7 +328,7 @@ export function LoreView({ entryId }: { entryId?: string }) {
         }}
         onImported={async (entry) => {
           setImportOpen(false);
-          await refresh();
+          await refreshLore(true);
           navigate(href.lore(entry.id));
           toast(`已拉取「${entry.title}」`);
         }}
