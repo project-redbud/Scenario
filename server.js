@@ -1442,6 +1442,69 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 永久删除站点 / 项目：必须先归档，级联删除其下剧本与历史版本
+    const purgeMatch = pathname.match(/^\/api\/(sites|projects)\/([^/]+)$/);
+    if (purgeMatch && req.method === 'DELETE') {
+      const kind = purgeMatch[1];
+      const id = decodeURIComponent(purgeMatch[2]);
+      const library = await getLibrary();
+
+      let node = null;
+      let site = null;
+      if (kind === 'sites') {
+        node = findSite(library, id);
+        site = node;
+      } else {
+        const ref = findProject(library, id);
+        if (ref) {
+          node = ref.project;
+          site = ref.site;
+        }
+      }
+      if (!node) throw new HttpError(404, '目标不存在');
+      if (!node.archivedAt) throw new HttpError(409, '请先把目标移到归档，再永久删除');
+
+      const projects = kind === 'sites' ? node.projects || [] : [node];
+      const locked = projects.find((project) => getProjectLock(project.id));
+      if (locked) throw new HttpError(423, '有项目正在导出 / 导入，请稍后再试');
+
+      const scriptIds = projects.flatMap((project) =>
+        (project.scripts || []).map((script) => script.id),
+      );
+
+      if (kind === 'sites') {
+        library.sites = library.sites.filter((item) => item.id !== id);
+      } else if (site) {
+        site.projects = (site.projects || []).filter((item) => item.id !== id);
+      }
+      if (site) site.updatedAt = nowIso();
+      await saveLibrary(library);
+
+      let backups = 0;
+      for (const scriptId of scriptIds) {
+        try {
+          await fs.unlink(scriptFile(scriptId));
+        } catch {
+          /* 文件可能已被手动删掉 */
+        }
+        const backupDir = path.join(BACKUP_DIR, scriptId);
+        try {
+          backups += (await fs.readdir(backupDir)).filter((file) => BACKUP_FILE_RE.test(file)).length;
+          await fs.rm(backupDir, { recursive: true, force: true });
+        } catch {
+          /* 没有历史版本 */
+        }
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        projects: projects.length,
+        scripts: scriptIds.length,
+        backups,
+      });
+      return;
+    }
+
     if (pathname === '/api/sites' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const library = await getLibrary();

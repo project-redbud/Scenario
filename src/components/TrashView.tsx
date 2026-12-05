@@ -13,7 +13,7 @@ import { useWorkspace } from '../lib/workspace';
 import type { TrashItem } from '../types';
 import { formatDate, tint } from '../lib/utils';
 import { Button, EmptyHint, useToast } from './ui';
-import { DeleteScriptDialog } from './DeleteScriptDialog';
+import { DeleteNodeDialog } from './DeleteNodeDialog';
 
 const KIND_META = {
   site: { label: '站点', icon: Building2, color: '#2f6feb' },
@@ -153,18 +153,22 @@ export function TrashView() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  {item.kind === 'script' ? (
-                    <Button
-                      variant="ghost"
-                      className="!text-danger hover:!bg-danger/10"
-                      onClick={() => setDeleting(item)}
-                      disabled={busyId === item.id}
-                      title="从磁盘彻底删除剧本与历史版本"
-                    >
-                      <Trash2 size={13} />
-                      永久删除
-                    </Button>
-                  ) : null}
+                  <Button
+                    variant="ghost"
+                    className="!text-danger hover:!bg-danger/10"
+                    onClick={() => setDeleting(item)}
+                    disabled={busyId === item.id}
+                    title={
+                      item.kind === 'site'
+                        ? '从磁盘彻底删除站点及其下全部项目、剧本与历史版本'
+                        : item.kind === 'project'
+                          ? '从磁盘彻底删除项目及其下全部剧本与历史版本'
+                          : '从磁盘彻底删除剧本与历史版本'
+                    }
+                  >
+                    <Trash2 size={13} />
+                    永久删除
+                  </Button>
                   <Button
                     variant="outline"
                     className="shrink-0"
@@ -181,7 +185,7 @@ export function TrashView() {
         </div>
       )}
 
-      <DeleteScriptDialog
+      <DeleteNodeDialog
         open={Boolean(deleting)}
         item={deleting}
         onClose={() => setDeleting(null)}

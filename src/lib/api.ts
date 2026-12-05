@@ -115,6 +115,31 @@ export async function archiveNode(kind: ArchiveKind, id: string): Promise<void> 
   await parseJson<{ ok: boolean }>(response);
 }
 
+export interface PurgeResult {
+  ok: boolean;
+  projects: number;
+  scripts: number;
+  backups: number;
+}
+
+/** 永久删除已归档的站点 / 项目 / 剧本（站点、项目会级联删除下属剧本与历史版本） */
+export async function purgeNode(
+  kind: ArchiveKind,
+  id: string,
+): Promise<PurgeResult> {
+  const path = kind === 'site' ? 'sites' : kind === 'project' ? 'projects' : 'scripts';
+  const response = await fetch(`/api/${path}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  const data = await parseJson<{ ok: boolean; backups?: number; projects?: number; scripts?: number }>(
+    response,
+  );
+  return {
+    ok: data.ok,
+    projects: data.projects ?? 0,
+    scripts: data.scripts ?? (kind === 'script' ? 1 : 0),
+    backups: data.backups ?? 0,
+  };
+}
+
 /** 永久删除已归档的剧本（连同历史版本） */
 export async function deleteScriptPermanently(id: string): Promise<{ backups: number }> {
   const response = await fetch(`/api/scripts/${encodeURIComponent(id)}`, { method: 'DELETE' });

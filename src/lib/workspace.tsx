@@ -42,6 +42,10 @@ interface WorkspaceValue {
   ) => Promise<Result & { scriptId?: string; sceneId?: string }>;
   archiveNode: (kind: api.ArchiveKind, id: string) => Promise<Result>;
   restoreNode: (kind: api.ArchiveKind, id: string) => Promise<Result>;
+  purgeNode: (
+    kind: api.ArchiveKind,
+    id: string,
+  ) => Promise<Result & { details?: api.PurgeResult }>;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -193,6 +197,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [load],
   );
 
+  const purgeNode = useCallback<WorkspaceValue['purgeNode']>(
+    async (kind, id) => {
+      try {
+        const details = await api.purgeNode(kind, id);
+        await load(true);
+        return { ok: true, details };
+      } catch (err) {
+        return { ok: false, error: messageOf(err) };
+      }
+    },
+    [load],
+  );
+
   const value = useMemo<WorkspaceValue>(
     () => ({
       tree,
@@ -209,6 +226,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createScript,
       archiveNode,
       restoreNode,
+      purgeNode,
     }),
     [
       tree,
@@ -225,6 +243,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       createScript,
       archiveNode,
       restoreNode,
+      purgeNode,
     ],
   );
 
