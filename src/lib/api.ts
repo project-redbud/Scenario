@@ -517,3 +517,37 @@ export async function wikiSearch(q: string): Promise<WikiSearchResult[]> {
   const data = await parseJson<{ results: WikiSearchResult[] }>(response);
   return data.results || [];
 }
+
+/* ---------------- 项目级角色同步 / 剧本排序 ---------------- */
+
+export interface ProjectCharacterSyncResult {
+  ok: boolean;
+  union: number;
+  added: number;
+  changed: number;
+  scripts: Array<{ id: string; title: string; added: number }>;
+}
+
+export async function syncProjectCharacters(projectId: string): Promise<ProjectCharacterSyncResult> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/characters/sync`,
+    { method: 'POST' },
+  );
+  return parseJson<ProjectCharacterSyncResult>(response);
+}
+
+export async function reorderScript(
+  projectId: string,
+  scriptId: string,
+  dir: -1 | 1,
+): Promise<{ ok: boolean; moved: boolean }> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/scripts/reorder`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scriptId, dir }),
+    },
+  );
+  return parseJson<{ ok: boolean; moved: boolean }>(response);
+}

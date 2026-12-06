@@ -1,4 +1,5 @@
 import { CHARACTER_COLORS } from '../../shared/parser.js';
+import { mergeCharacterLists } from '../../shared/characters.js';
 import type { Character, Identity, Script } from '../types';
 import { uid } from './utils';
 
@@ -26,10 +27,6 @@ export interface MergeSummary {
   merged: number;
   mergedNames: string[];
 }
-
-const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
-const identityKey = (identity: IncomingIdentity | Identity) =>
-  `${String(identity.name ?? '').trim().toLowerCase()}\u0000${String(identity.role ?? '').trim().toLowerCase()}`;
 
 export function buildCharacterExport(script: Script): Record<string, unknown> {
   return {
@@ -112,60 +109,10 @@ export function parseCharacterFile(text: string): { characters: IncomingCharacte
   return { characters };
 }
 
-/**
- * 同名合并：以现有角色为准，只补进新的身份轨迹；颜色保留现有，
- * 简介为空时用导入的补上；不新增重复角色。
- */
-export function mergeCharacters(current: Character[], incoming: IncomingCharacter[]): MergeSummary {
-  const next = current.slice();
-  let added = 0;
-  let merged = 0;
-  const mergedNames: string[] = [];
-
-  for (const item of incoming) {
-    const name = item.name.trim();
-    if (!name) continue;
-    const existing = next.find((character) => nameKey(character.name) === nameKey(name));
-    const identities = (item.identities || []).filter(
-      (identity) => identity.name?.trim() || identity.role?.trim(),
-    );
-
-    if (!existing) {
-      next.push({
-        id: uid('c'),
-        name,
-        color: item.color || CHARACTER_COLORS[next.length % CHARACTER_COLORS.length],
-        desc: (item.desc || '').trim(),
-        identities: identities.map((identity) => ({
-          id: uid('i'),
-          name: (identity.name || '').trim(),
-          role: (identity.role || '').trim(),
-          note: (identity.note || '').trim(),
-        })),
-      });
-      added += 1;
-      continue;
-    }
-
-    const seen = new Set(existing.identities.map(identityKey));
-    const extras = identities
-      .filter((identity) => !seen.has(identityKey(identity)))
-      .map((identity) => ({
-        id: uid('i'),
-        name: (identity.name || '').trim(),
-        role: (identity.role || '').trim(),
-        note: (identity.note || '').trim(),
-      }));
-    const desc = existing.desc.trim() ? existing.desc : (item.desc || '').trim();
-    const index = next.findIndex((character) => character.id === existing.id);
-    next[index] = {
-      ...existing,
-      desc,
-      identities: extras.length ? [...existing.identities, ...extras] : existing.identities,
-    };
-    merged += 1;
-    mergedNames.push(existing.name);
-  }
-
-  return { characters: next, added, merged, mergedNames };
+/** 同名合并：与项目级同步共用 shared/characters.js 的实现 */
+export function mergeCharacters(
+  current: Character[],
+  incoming: IncomingCharacter[],
+): MergeSummary {
+  return mergeCharacterLists(current, incoming, uid) as MergeSummary;
 }

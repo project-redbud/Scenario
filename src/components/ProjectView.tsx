@@ -1,8 +1,11 @@
-import { Archive, ArrowUpRight, Download, FilePlus2, Settings2 } from 'lucide-react';
+import { useState } from 'react';
+import { Archive, ArrowUpRight, ChevronDown, ChevronUp, Download, FilePlus2, Settings2, Users } from 'lucide-react';
 import { href } from '../lib/hooks';
+import { useWorkspace } from '../lib/workspace';
+import { ConfirmDialog } from './ConfirmDialog';
 import type { ProjectNode, SiteNode } from '../types';
 import { formatDate, pad2, tint } from '../lib/utils';
-import { Button, EmptyHint, IconButton, StatGrid, StatusBadge } from './ui';
+import { Button, EmptyHint, IconButton, StatGrid, StatusBadge, useToast } from './ui';
 
 export function ProjectView({
   project,
@@ -19,6 +22,39 @@ export function ProjectView({
   onArchive: () => void;
   onExport: () => void;
 }) {
+  const { moveScript, syncProjectCharacters } = useWorkspace();
+  const toast = useToast();
+  const [moving, setMoving] = useState('');
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  const move = async (scriptId: string, dir: -1 | 1) => {
+    if (moving) return;
+    setMoving(scriptId);
+    const result = await moveScript(project.id, scriptId, dir);
+    setMoving('');
+    if (!result.ok) toast(result.error || '排序失败', 'error');
+  };
+
+  const syncCharacters = async () => {
+    setSyncing(true);
+    const result = await syncProjectCharacters(project.id);
+    setSyncing(false);
+    if (!result.ok) {
+      toast(result.error || '同步失败', 'error');
+      return;
+    }
+    const details = result.details;
+    setSyncOpen(false);
+    if (details) {
+      toast(
+        `已同步 ${details.scripts.length} 个剧本：新增 ${details.added} 个角色，更新 ${details.changed} 个剧本`,
+      );
+    } else {
+      toast('角色档案已同步');
+    }
+  };
+
   const sceneTotal = project.scripts.reduce(
     (sum, script) => sum + (script.stats?.scenes || 0),
     0,
@@ -64,6 +100,14 @@ export function ProjectView({
           <IconButton onClick={onArchive} title="移到归档" aria-label="归档项目">
             <Archive size={15} />
           </IconButton>
+          <Button
+            variant="outline"
+            onClick={() => setSyncOpen(true)}
+            title="把项目内所有剧本的角色档案合并成一份并同步回去"
+          >
+            <Users size={13} />
+            <span className="hidden sm:inline">同步角色</span>
+          </Button>
           <Button variant="outline" onClick={onExport} title="导出项目（含全部剧本）">
             <Download size={13} />
             <span className="hidden sm:inline">导出</span>
@@ -115,10 +159,10 @@ export function ProjectView({
       ) : (
         <div className="mt-5 space-y-2.5">
           {project.scripts.map((script, index) => (
+            <div key={script.id} className="group/row flex items-stretch gap-1.5">
             <a
-              key={script.id}
               href={href.script(script.id)}
-              className="group flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-4 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)] sm:px-5"
+              className="group flex min-w-0 flex-1 items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-4 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)] sm:px-5"
             >
               <div className="w-[40px] shrink-0 font-mono text-[24px] leading-none text-ink-4 transition-colors group-hover:text-accent">
                 {pad2(index + 1)}
@@ -153,9 +197,51 @@ export function ProjectView({
                 className="shrink-0 text-ink-4 transition-all group-hover:-translate-y-0.5 group-hover:text-accent"
               />
             </a>
+            <div className="flex flex-col justify-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/row:opacity-100">
+              <IconButton
+                className="!h-7 !w-7"
+                title="上移剧本"
+                aria-label={`上移 ${script.title}`}
+                disabled={index === 0 || moving === script.id}
+                onClick={() => void move(script.id, -1)}
+              >
+                <ChevronUp size={13} />
+              </IconButton>
+              <IconButton
+                className="!h-7 !w-7"
+                title="下移剧本"
+                aria-label={`下移 ${script.title}`}
+                disabled={index === project.scripts.length - 1 || moving === script.id}
+                onClick={() => void move(script.id, 1)}
+              >
+                <ChevronDown size={13} />
+              </IconButton>
+            </div>
+            </div>
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={syncOpen}
+        title="同步项目角色档案"
+        description={`把项目内 ${project.scripts.length} 部剧本的角色档案并成一份，再合并回每部剧本。`}
+        confirmLabel="开始同步"
+        tone="primary"
+        busy={syncing}
+        busyLabel="同步中…"
+        onConfirm={() => void syncCharacters()}
+        onClose={() => {
+          if (!syncing) setSyncOpen(false);
+        }}
+      >
+        <ul className="space-y-1.5 text-[11px] leading-relaxed text-ink-3">
+          <li>· 同名角色只保留一个：颜色沿用已有的，身份轨迹合并去重</li>
+          <li>· 只补齐缺失的角色与身份，不删除任何现有内容</li>
+          <li>· 被修改的剧本会先写一份历史版本，可随时回滚</li>
+          <li>· 新剧本建好后同步一次，就能继承项目里的角色</li>
+        </ul>
+      </ConfirmDialog>
     </div>
   );
 }

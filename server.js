@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CHARACTER_COLORS, serializeScript } from './shared/parser.js';
 import { GAMEPLAY_BY_KEY } from './shared/gameplay.js';
 import * as wiki from './wiki.mjs';
+import { mergeCharacterLists, unionCharacters } from './shared/characters.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(ROOT, 'dist');
@@ -1683,6 +1684,94 @@ const server = http.createServer(async (req, res) => {
       ref.site.updatedAt = script.meta.updatedAt;
       await saveLibrary(library);
       sendJson(res, 200, { ok: true, entry });
+      return;
+    }
+
+    // 项目级角色同步：把项目内所有剧本的角色并成一份，再合并回每个剧本
+    const charSyncMatch = pathname.match(/^\/api\/projects\/([^/]+)\/characters\/sync$/);
+    if (charSyncMatch && req.method === 'POST') {
+      const projectId = decodeURIComponent(charSyncMatch[1]);
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      if (ref.project.archivedAt || ref.site.archivedAt) throw new HttpError(409, '项目已归档');
+      if (getProjectLock(projectId)) throw new HttpError(423, '项目正在导出 / 导入，请稍后再试');
+
+      const loaded = [];
+      for (const entry of ref.project.scripts || []) {
+        try {
+          const script = JSON.parse(await fs.readFile(scriptFile(entry.id), 'utf8'));
+          loaded.push({ entry, script });
+        } catch {
+          /* 文件缺失的剧本跳过 */
+        }
+      }
+      if (!loaded.length) throw new HttpError(400, '项目里还没有可读取的剧本');
+
+      const union = unionCharacters(
+        loaded.map((item) => item.script.characters || []),
+        (prefix) => newId(prefix),
+      );
+      const stamp = nowIso();
+      const results = [];
+      let added = 0;
+      let changedScripts = 0;
+
+      for (const { entry, script } of loaded) {
+        const merged = mergeCharacterLists(
+          script.characters || [],
+          union,
+          (prefix) => newId(prefix),
+        );
+        results.push({ id: entry.id, title: entry.title, added: merged.added });
+        if (!merged.changed) continue;
+        await backupScript(entry.id);
+        script.characters = merged.characters;
+        script.meta = { ...(script.meta || {}), updatedAt: stamp };
+        await atomicWrite(scriptFile(entry.id), script);
+        entry.updatedAt = stamp;
+        added += merged.added;
+        changedScripts += 1;
+      }
+
+      if (changedScripts) {
+        ref.project.updatedAt = stamp;
+        ref.site.updatedAt = stamp;
+        await saveLibrary(library);
+      }
+      sendJson(res, 200, {
+        ok: true,
+        union: union.length,
+        scripts: results,
+        added,
+        changed: changedScripts,
+      });
+      return;
+    }
+
+    // 项目内剧本排序
+    const reorderMatch = pathname.match(/^\/api\/projects\/([^/]+)\/scripts\/reorder$/);
+    if (reorderMatch && req.method === 'POST') {
+      const projectId = decodeURIComponent(reorderMatch[1]);
+      const body = await readJsonBody(req);
+      const scriptId = String(body.scriptId || '');
+      const dir = body.dir === 1 ? 1 : -1;
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      if (ref.project.archivedAt || ref.site.archivedAt) throw new HttpError(409, '项目已归档');
+      const list = ref.project.scripts || [];
+      const index = list.findIndex((item) => item.id === scriptId);
+      if (index < 0) throw new HttpError(404, '剧本不存在');
+      const target = index + dir;
+      if (target < 0 || target >= list.length) {
+        sendJson(res, 200, { ok: true, moved: false });
+        return;
+      }
+      [list[index], list[target]] = [list[target], list[index]];
+      ref.project.updatedAt = nowIso();
+      await saveLibrary(library);
+      sendJson(res, 200, { ok: true, moved: true });
       return;
     }
 

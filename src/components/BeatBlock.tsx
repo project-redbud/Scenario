@@ -1,9 +1,59 @@
+import { Fragment, useState } from 'react';
 import { ChevronLeft, ChevronRight, Filter, GitBranch, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../lib/store';
 import type { Beat, LineType, Scene } from '../types';
 import { characterByName, cn, pad2, uid } from '../lib/utils';
 import { LineEditor, LineView } from './Line';
 import { IconButton } from './ui';
+
+const LINE_TYPES: Array<[LineType, string]> = [
+  ['dialogue', '台词'],
+  ['action', '动作'],
+  ['narration', '旁白'],
+  ['stage', '场景'],
+  ['audio', '音频'],
+  ['gameplay', '玩法'],
+];
+
+/** 行与行之间的细线，悬停出现「＋」，点开选类型后在该行之后插入 */
+function InsertLineDivider({ onPick }: { onPick: (type: LineType) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div
+      className="group/insert relative flex h-5 items-center"
+      onMouseLeave={() => setOpen(false)}
+    >
+      <span className="h-px flex-1 bg-line/50 transition-colors group-hover/insert:bg-line" />
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="mx-1 grid h-5 w-5 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-4 opacity-60 transition-all hover:border-accent/50 hover:text-accent hover:opacity-100 group-hover/insert:opacity-100"
+        title="在这一行后插入"
+        aria-label="在这一行后插入新行"
+      >
+        <Plus size={10} />
+      </button>
+      <span className="h-px flex-1 bg-line/50 transition-colors group-hover/insert:bg-line" />
+      {open ? (
+        <div className="absolute left-1/2 top-[18px] z-30 flex -translate-x-1/2 flex-wrap gap-1 rounded-lg border border-line bg-surface p-1.5 shadow-[0_12px_30px_-16px_rgba(20,18,12,0.45)]">
+          {LINE_TYPES.map(([type, label]) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onPick(type);
+              }}
+              className="rounded-md px-2 py-1 text-[10.5px] text-ink-3 transition-colors hover:bg-accent-soft hover:text-accent"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function BeatBlock({
   scene,
@@ -29,9 +79,9 @@ export function BeatBlock({
 }) {
   const { script, actions, spoilerGuard } = useStore();
 
-  const addLine = (target: Beat, type: LineType) => {
+  const addLine = (target: Beat, type: LineType, afterId?: string) => {
     const last = target.lines[target.lines.length - 1];
-    const id = actions.addLine(scene.id, target.id, type, last?.id);
+    const id = actions.addLine(scene.id, target.id, type, afterId ?? last?.id);
     window.setTimeout(() => {
       const el = document.getElementById(`line-${id}`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -148,27 +198,30 @@ export function BeatBlock({
       )}
 
       <div className={cn('mt-4', editing ? 'space-y-2' : 'space-y-3')}>
-        {beat.lines.map((line, lineIndex) =>
-          editing ? (
-            <LineEditor
-              key={line.id}
-              line={line}
-              index={lineIndex}
-              total={beat.lines.length}
-              sceneId={scene.id}
-              beatId={beat.id}
-              cast={scene.cast}
-            />
-          ) : (
-            <LineView
-              key={line.id}
-              line={line}
-              character={characterByName(script, line.speaker)}
-              sceneRole={sceneRoles[line.speaker]?.role}
-              guard={spoilerGuard}
-            />
-          ),
-        )}
+        {beat.lines.map((line, lineIndex) => (
+          <Fragment key={line.id}>
+            {editing ? (
+              <LineEditor
+                line={line}
+                index={lineIndex}
+                total={beat.lines.length}
+                sceneId={scene.id}
+                beatId={beat.id}
+                cast={scene.cast}
+              />
+            ) : (
+              <LineView
+                line={line}
+                character={characterByName(script, line.speaker)}
+                sceneRole={sceneRoles[line.speaker]?.role}
+                guard={spoilerGuard}
+              />
+            )}
+            {editing ? (
+              <InsertLineDivider onPick={(type) => addLine(beat, type, line.id)} />
+            ) : null}
+          </Fragment>
+        ))}
         {!editing && beat.lines.length === 0 ? (
           <p className="text-[11.5px] text-ink-4">（本镜暂无内容）</p>
         ) : null}
