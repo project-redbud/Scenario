@@ -81,6 +81,8 @@ export interface ProjectInput {
   description: string;
   status: string;
   color?: string;
+  /** 项目级角色档案（导入项目时随包带入） */
+  characters?: import('../types').Character[];
 }
 
 export async function fetchTree(): Promise<Library> {
@@ -520,20 +522,15 @@ export async function wikiSearch(q: string): Promise<WikiSearchResult[]> {
 
 /* ---------------- 项目级角色同步 / 剧本排序 ---------------- */
 
-export interface ProjectCharacterSyncResult {
-  ok: boolean;
-  union: number;
-  added: number;
-  changed: number;
-  scripts: Array<{ id: string; title: string; added: number }>;
-}
-
-export async function syncProjectCharacters(projectId: string): Promise<ProjectCharacterSyncResult> {
-  const response = await fetch(
-    `/api/projects/${encodeURIComponent(projectId)}/characters/sync`,
-    { method: 'POST' },
-  );
-  return parseJson<ProjectCharacterSyncResult>(response);
+export async function fetchProjectCharacters(
+  projectId: string,
+): Promise<import('../types').Character[]> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/characters`, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  const data = await parseJson<{ characters: import('../types').Character[] }>(response);
+  return data.characters || [];
 }
 
 export async function reorderScript(

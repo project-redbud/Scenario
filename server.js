@@ -286,14 +286,8 @@ function cloneScript(source, title) {
     title: title || `${asText(script.meta?.title, 80) || '未命名剧本'}（副本）`,
     updatedAt: nowIso(),
   };
-  script.characters = (script.characters || []).map((character) => ({
-    ...character,
-    id: newId('c_'),
-    identities: (character.identities || []).map((identity) => ({
-      ...identity,
-      id: newId('i_'),
-    })),
-  }));
+  // 角色档案属于项目，剧本副本不再携带
+  delete script.characters;
   script.scenes = (script.scenes || []).map((scene) => ({
     ...scene,
     id: newId('s_'),
@@ -683,6 +677,72 @@ function normalizeCharacter(input) {
   };
 }
 
+/** 项目级角色档案：规范化、限量 */
+function normalizeProjectCharacters(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 500).map(normalizeCharacter);
+}
+
+/** 剧本引用到的角色名（cast 与说话人） */
+function referencedCharacterNames(script) {
+  const names = new Set();
+  for (const scene of script?.scenes || []) {
+    for (const name of scene.cast || []) if (name) names.add(name);
+    for (const beat of scene.beats || []) {
+      for (const line of beat.lines || []) if (line.speaker) names.add(line.speaker);
+    }
+  }
+  return names;
+}
+
+/** 把项目里的角色档案并进目标项目（跨项目复制/移动时补齐引用到的角色） */
+function absorbReferencedCharacters(sourceProject, targetProject, script) {
+  const referenced = referencedCharacterNames(script);
+  const extras = (sourceProject.characters || []).filter((character) =>
+    referenced.has(character.name),
+  );
+  if (!extras.length) return false;
+  targetProject.characters = mergeCharacterLists(
+    targetProject.characters || [],
+    extras,
+    (prefix) => newId(prefix),
+  ).characters;
+  return true;
+}
+
+/**
+ * 自动迁移：旧版角色档案挂在剧本上，这里把每个项目下各剧本的角色并成项目级档案，
+ * 并从剧本文件里移除 characters（迁移前写历史版本）。
+ */
+async function migrateCharactersToProjects(library) {
+  let libraryChanged = false;
+  for (const site of library.sites || []) {
+    for (const project of site.projects || []) {
+      let archive = Array.isArray(project.characters) ? project.characters : [];
+      let touched = false;
+      for (const entry of project.scripts || []) {
+        let script;
+        try {
+          script = JSON.parse(await fs.readFile(scriptFile(entry.id), 'utf8'));
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(script.characters) || script.characters.length === 0) continue;
+        await backupScript(entry.id);
+        archive = unionCharacters([archive, script.characters], (prefix) => newId(prefix));
+        delete script.characters;
+        await atomicWrite(scriptFile(entry.id), script);
+        touched = true;
+      }
+      if (touched || !Array.isArray(project.characters)) {
+        project.characters = normalizeProjectCharacters(archive);
+        libraryChanged = true;
+      }
+    }
+  }
+  if (libraryChanged) await saveLibrary(library);
+  return libraryChanged;
+}
+
 /** 只补结构、不改元信息：读取旧数据时保证前端拿到 identities / display */
 function migrateScript(input) {
   if (!input || typeof input !== 'object') return input;
@@ -875,6 +935,12 @@ async function serveStatic(req, res, pathname) {
 ACCESS_KEY = await loadAccessKey();
 AUTH_SECRET = await loadAuthSecret();
 const bootstrapLibrary = await getLibrary();
+try {
+  const migrated = await migrateCharactersToProjects(bootstrapLibrary);
+  if (migrated) console.log('[scenario] 角色档案已迁移到项目级');
+} catch (error) {
+  console.error('[scenario] 角色档案迁移失败', error);
+}
 
 const server = http.createServer(async (req, res) => {
   const startedAt = Date.now();
@@ -1573,12 +1639,23 @@ const server = http.createServer(async (req, res) => {
         ),
         createdAt: stamp,
         updatedAt: stamp,
+        characters: normalizeProjectCharacters(body.characters),
         scripts: [],
       };
       site.projects.unshift(project);
       site.updatedAt = stamp;
       await saveLibrary(library);
       sendJson(res, 200, { ok: true, project });
+      return;
+    }
+
+    const projCharsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/characters$/);
+    if (projCharsMatch && req.method === 'GET') {
+      const projectId = decodeURIComponent(projCharsMatch[1]);
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      sendJson(res, 200, { characters: ref.project.characters || [] });
       return;
     }
 
@@ -1675,6 +1752,13 @@ const server = http.createServer(async (req, res) => {
         throw new HttpError(400, '剧本内容不合法');
       }
       const source = migrateScript(payload);
+      if (Array.isArray(source.characters) && source.characters.length) {
+        ref.project.characters = mergeCharacterLists(
+          ref.project.characters || [],
+          source.characters.map(normalizeCharacter),
+          (prefix) => newId(prefix),
+        ).characters;
+      }
       const script = cloneScript(source, asText(source.meta?.title, 80) || undefined);
       const scriptId = newId('scr_');
       await atomicWrite(scriptFile(scriptId), script);
@@ -1684,68 +1768,6 @@ const server = http.createServer(async (req, res) => {
       ref.site.updatedAt = script.meta.updatedAt;
       await saveLibrary(library);
       sendJson(res, 200, { ok: true, entry });
-      return;
-    }
-
-    // 项目级角色同步：把项目内所有剧本的角色并成一份，再合并回每个剧本
-    const charSyncMatch = pathname.match(/^\/api\/projects\/([^/]+)\/characters\/sync$/);
-    if (charSyncMatch && req.method === 'POST') {
-      const projectId = decodeURIComponent(charSyncMatch[1]);
-      const library = await getLibrary();
-      const ref = findProject(library, projectId);
-      if (!ref) throw new HttpError(404, '项目不存在');
-      if (ref.project.archivedAt || ref.site.archivedAt) throw new HttpError(409, '项目已归档');
-      if (getProjectLock(projectId)) throw new HttpError(423, '项目正在导出 / 导入，请稍后再试');
-
-      const loaded = [];
-      for (const entry of ref.project.scripts || []) {
-        try {
-          const script = JSON.parse(await fs.readFile(scriptFile(entry.id), 'utf8'));
-          loaded.push({ entry, script });
-        } catch {
-          /* 文件缺失的剧本跳过 */
-        }
-      }
-      if (!loaded.length) throw new HttpError(400, '项目里还没有可读取的剧本');
-
-      const union = unionCharacters(
-        loaded.map((item) => item.script.characters || []),
-        (prefix) => newId(prefix),
-      );
-      const stamp = nowIso();
-      const results = [];
-      let added = 0;
-      let changedScripts = 0;
-
-      for (const { entry, script } of loaded) {
-        const merged = mergeCharacterLists(
-          script.characters || [],
-          union,
-          (prefix) => newId(prefix),
-        );
-        results.push({ id: entry.id, title: entry.title, added: merged.added });
-        if (!merged.changed) continue;
-        await backupScript(entry.id);
-        script.characters = merged.characters;
-        script.meta = { ...(script.meta || {}), updatedAt: stamp };
-        await atomicWrite(scriptFile(entry.id), script);
-        entry.updatedAt = stamp;
-        added += merged.added;
-        changedScripts += 1;
-      }
-
-      if (changedScripts) {
-        ref.project.updatedAt = stamp;
-        ref.site.updatedAt = stamp;
-        await saveLibrary(library);
-      }
-      sendJson(res, 200, {
-        ok: true,
-        union: union.length,
-        scripts: results,
-        added,
-        changed: changedScripts,
-      });
       return;
     }
 
@@ -1787,6 +1809,15 @@ const server = http.createServer(async (req, res) => {
       requireUnlocked(projectId, req);
       const body = await readJsonBody(req);
       const script = buildBlankScript(body);
+      const provided = Array.isArray(script.characters) ? script.characters : [];
+      if (provided.length) {
+        ref.project.characters = mergeCharacterLists(
+          ref.project.characters || [],
+          provided,
+          (prefix) => newId(prefix),
+        ).characters;
+      }
+      delete script.characters;
       const scriptId = newId('scr_');
       script.meta.updatedAt = nowIso();
       await atomicWrite(scriptFile(scriptId), script);
@@ -1795,7 +1826,11 @@ const server = http.createServer(async (req, res) => {
       ref.project.updatedAt = script.meta.updatedAt;
       ref.site.updatedAt = script.meta.updatedAt;
       await saveLibrary(library);
-      sendJson(res, 200, { ok: true, script, entry });
+      sendJson(res, 200, {
+        ok: true,
+        script: { ...script, characters: ref.project.characters || [] },
+        entry,
+      });
       return;
     }
 
@@ -1911,6 +1946,14 @@ const server = http.createServer(async (req, res) => {
       requireUnlocked(ref.project.id, req);
       requireUnlocked(target.project.id, req);
 
+      let movedScript = null;
+      try {
+        movedScript = await readScriptFile(scriptId);
+      } catch {
+        movedScript = null;
+      }
+      if (movedScript) absorbReferencedCharacters(ref.project, target.project, movedScript);
+
       ref.project.scripts = (ref.project.scripts || []).filter((item) => item.id !== scriptId);
       target.project.scripts.unshift(ref.entry);
       const stamp = nowIso();
@@ -1946,6 +1989,7 @@ const server = http.createServer(async (req, res) => {
       requireUnlocked(target.project.id, req);
 
       const source = await readScriptFile(sourceId);
+      absorbReferencedCharacters(ref.project, target.project, source);
       const script = cloneScript(source, asText(body.title, 80).trim());
       const scriptId = newId('scr_');
       await atomicWrite(scriptFile(scriptId), script);
@@ -1954,7 +1998,11 @@ const server = http.createServer(async (req, res) => {
       target.project.updatedAt = script.meta.updatedAt;
       target.site.updatedAt = script.meta.updatedAt;
       await saveLibrary(library);
-      sendJson(res, 200, { ok: true, script, entry });
+      sendJson(res, 200, {
+        ok: true,
+        script: { ...script, characters: target.project.characters || [] },
+        entry,
+      });
       return;
     }
 
@@ -1991,6 +2039,8 @@ const server = http.createServer(async (req, res) => {
       if (isRefArchived(ref)) throw new HttpError(410, '剧本已归档，请先从归档中恢复');
       if (req.method === 'GET') {
         const script = await readScriptFile(scriptId);
+        // 角色档案属于项目：读取时注入，前端仍按 script.characters 使用
+        script.characters = ref.project.characters || [];
         sendJson(res, 200, script);
         return;
       }
@@ -2012,6 +2062,60 @@ const server = http.createServer(async (req, res) => {
         }
         const script = normalizeScript(body);
         script.meta.updatedAt = nowIso();
+
+        const previousCharacters = ref.project.characters || [];
+        let renamedScripts = 0;
+        if (Array.isArray(body.characters)) {
+          const incomingCharacters = body.characters.map(normalizeCharacter);
+          const renames = new Map();
+          for (const character of incomingCharacters) {
+            const before = previousCharacters.find((item) => item.id === character.id);
+            if (before && before.name.trim() && before.name !== character.name) {
+              renames.set(before.name, character.name);
+            }
+          }
+          // 改名会同步到项目内其它剧本的 cast 与说话人
+          if (renames.size) {
+            for (const other of ref.project.scripts) {
+              if (other.id === scriptId) continue;
+              let otherScript;
+              try {
+                otherScript = JSON.parse(await fs.readFile(scriptFile(other.id), 'utf8'));
+              } catch {
+                continue;
+              }
+              let changed = false;
+              for (const scene of otherScript.scenes || []) {
+                scene.cast = (scene.cast || []).map((name) => {
+                  const to = renames.get(name);
+                  if (to && to !== name) {
+                    changed = true;
+                    return to;
+                  }
+                  return name;
+                });
+                for (const beat of scene.beats || []) {
+                  for (const line of beat.lines || []) {
+                    const to = renames.get(line.speaker);
+                    if (to && to !== line.speaker) {
+                      line.speaker = to;
+                      changed = true;
+                    }
+                  }
+                }
+              }
+              if (!changed) continue;
+              await backupScript(other.id);
+              await atomicWrite(scriptFile(other.id), otherScript);
+              other.updatedAt = nowIso();
+              renamedScripts += 1;
+            }
+          }
+          ref.project.characters = incomingCharacters;
+        }
+        // 剧本文件不再保存角色档案
+        delete script.characters;
+
         await backupScript(scriptId);
         await atomicWrite(scriptFile(scriptId), script);
         const entry = scriptEntry(scriptId, script, ref.entry);
@@ -2021,7 +2125,13 @@ const server = http.createServer(async (req, res) => {
         ref.project.updatedAt = script.meta.updatedAt;
         ref.site.updatedAt = script.meta.updatedAt;
         await saveLibrary(library);
-        sendJson(res, 200, { ok: true, updatedAt: script.meta.updatedAt, script, entry });
+        sendJson(res, 200, {
+          ok: true,
+          updatedAt: script.meta.updatedAt,
+          script: { ...script, characters: ref.project.characters || [] },
+          entry,
+          renamedScripts,
+        });
         return;
       }
       res.writeHead(405, { Allow: 'GET, PUT' });

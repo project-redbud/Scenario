@@ -102,7 +102,7 @@ export function CharactersView({ editing }: { editing: boolean }) {
             ) : null}
           </h1>
           <p className="mt-2 max-w-[600px] text-[11.5px] leading-[1.85] text-ink-3">
-            角色名是台词中的真实说话人，改名会同步全部台词。身份轨迹按剧情顺序记录他在不同阶段被怎么称呼；台词还能单独指定「显示为」，用于身份未揭晓、化名或只闻其声的场合。
+            角色档案属于整个项目，同一项目下的剧本共用一份；改名会同步所有剧本里的说话人与出场。身份轨迹按剧情顺序记录他在不同阶段被怎么称呼；台词还能单独指定「显示为」，用于身份未揭晓、化名或只闻其声的场合。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Lock, Music2 } from 'lucide-react';
-import { fetchScript, lockProject, unlockProject } from '../lib/api';
+import { fetchProjectCharacters, fetchScript, lockProject, unlockProject } from '../lib/api';
 import type { ProjectNode, Script } from '../types';
 import { downloadFile } from '../lib/utils';
 import { Button, Modal, ModalHeader, ProgressBar } from './ui';
@@ -92,6 +92,10 @@ export function ProjectExportDialog({
           ),
         );
         setPhase('packing');
+        // 角色档案属于项目：包里只存一份，剧本内不再重复
+        const projectCharacters = await fetchProjectCharacters(projectId).catch(
+          () => scripts[0]?.characters || [],
+        );
         const bundle = {
           format: 'scenario-project',
           version: 1,
@@ -102,7 +106,12 @@ export function ProjectExportDialog({
             status: project.status,
             color: project.color,
           },
-          scripts,
+          characters: projectCharacters,
+          scripts: scripts.map((script) => {
+            const copy: Record<string, unknown> = { ...script };
+            delete copy.characters;
+            return copy;
+          }),
         };
         downloadFile(
           `${project.name || 'project'}.project.json`,

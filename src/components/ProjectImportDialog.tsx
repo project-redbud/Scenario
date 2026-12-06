@@ -10,6 +10,8 @@ interface ProjectBundle {
   version?: number;
   exportedAt?: string;
   project?: { name?: string; description?: string; status?: string; color?: string };
+  /** 项目级角色档案；旧包可能只有剧本里的 characters */
+  characters?: Script['characters'];
   scripts?: Script[];
 }
 
@@ -125,6 +127,7 @@ export function ProjectImportDialog({
           ? (bundle.project?.status as string)
           : '制作中',
         color: bundle.project?.color,
+        characters: bundle.characters || [],
       });
       projectId = project.id;
       setCreatedId(project.id);

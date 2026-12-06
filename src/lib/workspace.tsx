@@ -47,9 +47,7 @@ interface WorkspaceValue {
     id: string,
   ) => Promise<Result & { details?: api.PurgeResult }>;
   moveScript: (projectId: string, scriptId: string, dir: -1 | 1) => Promise<Result>;
-  syncProjectCharacters: (
-    projectId: string,
-  ) => Promise<Result & { details?: api.ProjectCharacterSyncResult }>;
+
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -227,19 +225,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [load],
   );
 
-  const syncProjectCharacters = useCallback<WorkspaceValue['syncProjectCharacters']>(
-    async (projectId) => {
-      try {
-        const details = await api.syncProjectCharacters(projectId);
-        await load(true);
-        return { ok: true, details };
-      } catch (err) {
-        return { ok: false, error: messageOf(err) };
-      }
-    },
-    [load],
-  );
-
   const value = useMemo<WorkspaceValue>(
     () => ({
       tree,
@@ -258,7 +243,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       restoreNode,
       purgeNode,
       moveScript,
-      syncProjectCharacters,
     }),
     [
       tree,
@@ -277,7 +261,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       restoreNode,
       purgeNode,
       moveScript,
-      syncProjectCharacters,
     ],
   );
 
