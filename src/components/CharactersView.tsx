@@ -1,6 +1,13 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { ArrowDown, ArrowUp, Download, Plus, Trash2, Upload } from 'lucide-react';
 import { CHARACTER_COLORS } from '../../shared/parser.js';
 import { useStore } from '../lib/store';
+import {
+  downloadCharacterExport,
+  mergeCharacters,
+  parseCharacterFile,
+  type MergeSummary,
+} from '../lib/characterIO';
 import type { Character, Identity } from '../types';
 import {
   cn,
@@ -12,11 +19,14 @@ import {
   truncate,
   uid,
 } from '../lib/utils';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Avatar, Button, EmptyHint, IconButton, useToast } from './ui';
 
 export function CharactersView({ editing }: { editing: boolean }) {
   const { script, actions } = useStore();
   const toast = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
   if (!script) return null;
 
@@ -42,6 +52,29 @@ export function CharactersView({ editing }: { editing: boolean }) {
     window.setTimeout(() => {
       document.getElementById(`char-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 60);
+  };
+
+  const pickFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const parsed = parseCharacterFile(text);
+    if (parsed.error) {
+      toast(parsed.error, 'error');
+      return;
+    }
+    setPending({ ...mergeCharacters(script.characters, parsed.characters), fileName: file.name });
+  };
+
+  const applyImport = () => {
+    if (!pending) return;
+    actions.replaceCharacters(pending.characters);
+    const total = pending.added + pending.merged;
+    toast(
+      `已导入 ${total} 个角色：新增 ${pending.added} · 同名合并 ${pending.merged}（记得保存）`,
+    );
+    setPending(null);
   };
 
   const removeCharacter = (character: Character) => {
@@ -72,16 +105,36 @@ export function CharactersView({ editing }: { editing: boolean }) {
             角色名是台词中的真实说话人，改名会同步全部台词。身份轨迹按剧情顺序记录他在不同阶段被怎么称呼；台词还能单独指定「显示为」，用于身份未揭晓、化名或只闻其声的场合。
           </p>
         </div>
-        {editing ? (
-          <Button variant="primary" onClick={addCharacter}>
-            <Plus size={13} />
-            添加角色
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(event) => void pickFile(event)}
+            aria-label="导入角色档案文件"
+          />
+          <Button variant="outline" onClick={() => downloadCharacterExport(script)}>
+            <Download size={13} />
+            导出
           </Button>
-        ) : (
-          <span className="rounded-full border border-line bg-surface px-3 py-1 text-[10.5px] text-ink-4">
-            进入编辑模式可修改
-          </span>
-        )}
+          {editing ? (
+            <>
+              <Button variant="outline" onClick={() => fileRef.current?.click()}>
+                <Upload size={13} />
+                导入
+              </Button>
+              <Button variant="primary" onClick={addCharacter}>
+                <Plus size={13} />
+                添加角色
+              </Button>
+            </>
+          ) : (
+            <span className="rounded-full border border-line bg-surface px-3 py-1 text-[10.5px] text-ink-4">
+              进入编辑模式可修改
+            </span>
+          )}
+        </div>
       </div>
 
       <div
@@ -385,6 +438,34 @@ export function CharactersView({ editing }: { editing: boolean }) {
           </EmptyHint>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={Boolean(pending)}
+        title="导入角色档案"
+        description={pending ? `来自文件 ${pending.fileName}` : undefined}
+        confirmLabel="导入"
+        tone="primary"
+        onConfirm={applyImport}
+        onClose={() => setPending(null)}
+      >
+        {pending ? (
+          <div className="space-y-2">
+            <div className="rounded-xl border border-line bg-surface-2/60 px-3 py-2.5 font-mono text-[10.5px] text-ink-3">
+              新增 {pending.added} · 同名合并 {pending.merged}
+            </div>
+            {pending.mergedNames.length ? (
+              <p className="text-[11px] leading-relaxed text-ink-3">
+                同名角色：
+                {pending.mergedNames.slice(0, 8).join('、')}
+                {pending.mergedNames.length > 8 ? ` 等 ${pending.mergedNames.length} 个` : ''}
+              </p>
+            ) : null}
+            <p className="text-[10.5px] leading-relaxed text-ink-4">
+              同名角色不会重复创建：颜色沿用现有，只补充新的身份轨迹；简介为空时用导入的补上。
+            </p>
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <p className="mt-8 pb-4 text-[10.5px] leading-[1.8] text-ink-4">
         身份轨迹不影响台词归属：《显示为》只改变防剧透模式下的称呼，统计与角色仍按真实名字计算。删除角色不会连带删除台词。

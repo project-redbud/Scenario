@@ -91,6 +91,8 @@ interface Actions {
   patchCharacter: (id: string, patch: Partial<Character>) => void;
   addCharacter: () => string;
   removeCharacter: (id: string) => void;
+  /** 整表替换角色（导入合并用），一次 mutation 一步撤销 */
+  replaceCharacters: (characters: Character[]) => void;
   addScene: () => string;
   /** 插入一批已解析好的场景（新增场次对话框 / MCP 共用思路），自动补齐出场角色 */
   insertScenes: (scenes: Scene[], afterSceneId?: string) => void;
@@ -572,6 +574,11 @@ export function StoreProvider({
     [mutate],
   );
 
+  const replaceCharacters = useCallback<Actions['replaceCharacters']>(
+    (characters) => mutate((prev) => ({ ...prev, characters })),
+    [mutate],
+  );
+
   const addScene = useCallback<Actions['addScene']>(() => {
     const scene = newScene();
     mutate((prev) => ({ ...prev, scenes: [...prev.scenes, scene] }));
@@ -937,6 +944,7 @@ export function StoreProvider({
       patchCharacter,
       addCharacter,
       removeCharacter,
+      replaceCharacters,
       addScene,
       insertScenes,
       removeScene,
@@ -962,6 +970,7 @@ export function StoreProvider({
       patchCharacter,
       addCharacter,
       removeCharacter,
+      replaceCharacters,
       addScene,
       insertScenes,
       removeScene,
