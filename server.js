@@ -710,6 +710,62 @@ function absorbReferencedCharacters(sourceProject, targetProject, script) {
 }
 
 /**
+ * 写入项目角色档案，并把改名级联到项目内剧本的 cast / 说话人。
+ * skipScriptId：保存剧本时跳过正在写入的那一部，避免重复写盘。
+ */
+async function saveProjectCharacters(ref, incomingCharacters, skipScriptId = '') {
+  const previous = ref.project.characters || [];
+  const renames = new Map();
+  for (const character of incomingCharacters) {
+    const before = previous.find((item) => item.id === character.id);
+    if (before && before.name.trim() && before.name !== character.name) {
+      renames.set(before.name, character.name);
+    }
+  }
+
+  let renamedScripts = 0;
+  if (renames.size) {
+    for (const other of ref.project.scripts || []) {
+      if (other.id === skipScriptId) continue;
+      let otherScript;
+      try {
+        otherScript = JSON.parse(await fs.readFile(scriptFile(other.id), 'utf8'));
+      } catch {
+        continue;
+      }
+      let changed = false;
+      for (const scene of otherScript.scenes || []) {
+        scene.cast = (scene.cast || []).map((name) => {
+          const to = renames.get(name);
+          if (to && to !== name) {
+            changed = true;
+            return to;
+          }
+          return name;
+        });
+        for (const beat of scene.beats || []) {
+          for (const line of beat.lines || []) {
+            const to = renames.get(line.speaker);
+            if (to && to !== line.speaker) {
+              line.speaker = to;
+              changed = true;
+            }
+          }
+        }
+      }
+      if (!changed) continue;
+      await backupScript(other.id);
+      await atomicWrite(scriptFile(other.id), otherScript);
+      other.updatedAt = nowIso();
+      renamedScripts += 1;
+    }
+  }
+
+  ref.project.characters = incomingCharacters;
+  return renamedScripts;
+}
+
+/**
  * 自动迁移：旧版角色档案挂在剧本上，这里把每个项目下各剧本的角色并成项目级档案，
  * 并从剧本文件里移除 characters（迁移前写历史版本）。
  */
@@ -1650,13 +1706,36 @@ const server = http.createServer(async (req, res) => {
     }
 
     const projCharsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/characters$/);
-    if (projCharsMatch && req.method === 'GET') {
+    if (projCharsMatch) {
       const projectId = decodeURIComponent(projCharsMatch[1]);
       const library = await getLibrary();
       const ref = findProject(library, projectId);
       if (!ref) throw new HttpError(404, '项目不存在');
-      sendJson(res, 200, { characters: ref.project.characters || [] });
-      return;
+      if (req.method === 'GET') {
+        sendJson(res, 200, { characters: ref.project.characters || [] });
+        return;
+      }
+      if (req.method === 'PUT') {
+        if (ref.project.archivedAt || ref.site.archivedAt) {
+          throw new HttpError(409, '项目已归档，无法修改角色档案');
+        }
+        if (getProjectLock(projectId)) {
+          throw new HttpError(423, '项目正在导出 / 导入，请稍后再试');
+        }
+        const body = await readJsonBody(req);
+        if (!Array.isArray(body.characters)) {
+          throw new HttpError(400, '缺少 characters 数组');
+        }
+        const characters = body.characters.map(normalizeCharacter);
+        const renamedScripts = await saveProjectCharacters(ref, characters);
+        const stamp = nowIso();
+        ref.project.updatedAt = stamp;
+        ref.site.updatedAt = stamp;
+        await saveLibrary(library);
+        sendJson(res, 200, { ok: true, characters, renamedScripts });
+        return;
+      }
+      throw new HttpError(405, '不支持的方法');
     }
 
     const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
@@ -2063,55 +2142,13 @@ const server = http.createServer(async (req, res) => {
         const script = normalizeScript(body);
         script.meta.updatedAt = nowIso();
 
-        const previousCharacters = ref.project.characters || [];
         let renamedScripts = 0;
         if (Array.isArray(body.characters)) {
-          const incomingCharacters = body.characters.map(normalizeCharacter);
-          const renames = new Map();
-          for (const character of incomingCharacters) {
-            const before = previousCharacters.find((item) => item.id === character.id);
-            if (before && before.name.trim() && before.name !== character.name) {
-              renames.set(before.name, character.name);
-            }
-          }
-          // 改名会同步到项目内其它剧本的 cast 与说话人
-          if (renames.size) {
-            for (const other of ref.project.scripts) {
-              if (other.id === scriptId) continue;
-              let otherScript;
-              try {
-                otherScript = JSON.parse(await fs.readFile(scriptFile(other.id), 'utf8'));
-              } catch {
-                continue;
-              }
-              let changed = false;
-              for (const scene of otherScript.scenes || []) {
-                scene.cast = (scene.cast || []).map((name) => {
-                  const to = renames.get(name);
-                  if (to && to !== name) {
-                    changed = true;
-                    return to;
-                  }
-                  return name;
-                });
-                for (const beat of scene.beats || []) {
-                  for (const line of beat.lines || []) {
-                    const to = renames.get(line.speaker);
-                    if (to && to !== line.speaker) {
-                      line.speaker = to;
-                      changed = true;
-                    }
-                  }
-                }
-              }
-              if (!changed) continue;
-              await backupScript(other.id);
-              await atomicWrite(scriptFile(other.id), otherScript);
-              other.updatedAt = nowIso();
-              renamedScripts += 1;
-            }
-          }
-          ref.project.characters = incomingCharacters;
+          renamedScripts = await saveProjectCharacters(
+            ref,
+            body.characters.map(normalizeCharacter),
+            scriptId,
+          );
         }
         // 剧本文件不再保存角色档案
         delete script.characters;

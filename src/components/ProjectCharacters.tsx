@@ -1,0 +1,418 @@
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Download, PencilLine, Plus, Trash2, Upload, Users } from 'lucide-react';
+import { CHARACTER_COLORS } from '../../shared/parser.js';
+import {
+  fetchProjectCharacters,
+  saveProjectCharacters,
+} from '../lib/api';
+import { useWorkspace } from '../lib/workspace';
+import { mergeCharacters, parseCharacterFile, type MergeSummary } from '../lib/characterIO';
+import type { Character, Identity } from '../types';
+import { cn, identitiesOf, tint, uid } from '../lib/utils';
+import { ConfirmDialog } from './ConfirmDialog';
+import { Avatar, Button, EmptyHint, IconButton, useToast } from './ui';
+
+function downloadProjectCharacters(title: string, characters: Character[]) {
+  const safe = (title || '项目').replace(/[\\/:*?"<>|]/g, '_');
+  const payload = {
+    app: 'scenario-studio',
+    kind: 'characters',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    project: title,
+    count: characters.length,
+    characters: characters.map((character) => ({
+      name: character.name,
+      color: character.color,
+      desc: character.desc,
+      identities: character.identities.map((identity) => ({
+        name: identity.name,
+        role: identity.role,
+        note: identity.note,
+      })),
+    })),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `角色档案-${safe}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** 项目级角色档案：项目页区块与「角色档案」页共用 */
+export function ProjectCharacters({
+  projectId,
+  projectName,
+  variant = 'section',
+}: {
+  projectId: string;
+  projectName?: string;
+  variant?: 'section' | 'page';
+}) {
+  const toast = useToast();
+  const { refresh } = useWorkspace();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [characters, setCharacters] = useState<Character[] | null>(null);
+  const [draft, setDraft] = useState<Character[] | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const list = await fetchProjectCharacters(projectId);
+      setCharacters(list);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '读取角色档案失败', 'error');
+      setCharacters([]);
+    }
+  }, [projectId, toast]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const startEdit = () => {
+    setDraft(JSON.parse(JSON.stringify(characters || [])));
+    setEditing(true);
+  };
+
+  const patch = (id: string, next: Partial<Character>) => {
+    setDraft((prev) =>
+      (prev || []).map((character) =>
+        character.id === id ? { ...character, ...next } : character,
+      ),
+    );
+  };
+
+  const patchIdentities = (id: string, identities: Identity[]) => patch(id, { identities });
+
+  const addCharacter = () => {
+    if (!draft) return;
+    setDraft([
+      ...draft,
+      {
+        id: uid('c'),
+        name: '新角色',
+        color: CHARACTER_COLORS[draft.length % CHARACTER_COLORS.length],
+        desc: '',
+        identities: [],
+      },
+    ]);
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    const cleaned = draft
+      .map((character) => ({
+        ...character,
+        name: character.name.trim() || '未命名角色',
+        identities: character.identities.filter(
+          (identity) => identity.name.trim() || identity.role.trim(),
+        ),
+      }))
+      .filter((character) => character.name);
+    setBusy(true);
+    try {
+      const result = await saveProjectCharacters(projectId, cleaned);
+      setCharacters(result.characters);
+      setEditing(false);
+      setDraft(null);
+      await refresh();
+      toast(
+        result.renamedScripts
+          ? `角色档案已保存，${result.renamedScripts} 个剧本同步了改名`
+          : '角色档案已保存',
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pickFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !draft) return;
+    const parsed = parseCharacterFile(await file.text());
+    if (parsed.error) {
+      toast(parsed.error, 'error');
+      return;
+    }
+    setPending({ ...mergeCharacters(draft, parsed.characters), fileName: file.name });
+  };
+
+  const applyImport = () => {
+    if (!pending) return;
+    setDraft(pending.characters);
+    toast(`已并入 ${pending.added + pending.merged} 个角色，记得保存`);
+    setPending(null);
+  };
+
+  const list = characters || [];
+  const shown = editing ? draft || [] : list;
+  const isPage = variant === 'page';
+
+  return (
+    <section id="p-characters" className={cn('scroll-mt-24', isPage ? '' : 'mt-10')}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div className="flex items-baseline gap-2">
+          {isPage ? (
+            <span className="text-[11px] text-ink-4">
+              {shown.length} 位角色 · 项目内剧本共用
+            </span>
+          ) : (
+            <>
+              <Users size={14} className="self-center text-ink-4" />
+              <h2 className="text-[16px] font-semibold tracking-tight text-ink">角色档案</h2>
+              <span className="font-mono text-[10px] text-ink-4">{shown.length}</span>
+              <span className="hidden text-[10px] text-ink-4 sm:inline">项目内剧本共用</span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(event) => void pickFile(event)}
+            aria-label="导入项目角色档案"
+          />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => downloadProjectCharacters(projectName || '项目', shown)}
+          >
+            <Download size={12} />
+            导出
+          </Button>
+          {editing ? (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => fileRef.current?.click()}>
+                <Upload size={12} />
+                导入
+              </Button>
+              <Button size="sm" variant="ghost" onClick={addCharacter}>
+                <Plus size={12} />
+                添加角色
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setEditing(false);
+                  setDraft(null);
+                }}
+                disabled={busy}
+              >
+                取消
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => void save()} disabled={busy}>
+                保存
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="soft" onClick={startEdit}>
+              <PencilLine size={12} />
+              编辑档案
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {characters === null ? (
+        <p className="py-6 text-[11px] text-ink-4">读取中…</p>
+      ) : shown.length === 0 ? (
+        <div className="mt-4">
+          <EmptyHint>还没有角色。添加角色后，项目内所有剧本都能选到这个名字。</EmptyHint>
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'mt-4 grid gap-3',
+            isPage ? 'sm:grid-cols-2 xl:grid-cols-3' : 'sm:grid-cols-2 xl:grid-cols-3',
+          )}
+        >
+          {shown.map((character) => {
+            const identities = identitiesOf(character);
+            return (
+              <div
+                key={character.id}
+                className="relative flex flex-col gap-2.5 rounded-2xl border border-line bg-surface p-3.5"
+              >
+                <span
+                  className="absolute inset-x-0 top-0 h-[2px]"
+                  style={{ background: tint(character.color, 0.75) }}
+                />
+                <div className="flex items-start gap-2.5">
+                  <Avatar name={character.name} color={character.color} size={30} />
+                  {editing ? (
+                    <input
+                      className="field !py-1 !text-[12.5px] !font-medium"
+                      value={character.name}
+                      onChange={(event) => patch(character.id, { name: event.target.value })}
+                      aria-label="角色名"
+                    />
+                  ) : (
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] font-medium text-ink">
+                        {character.name}
+                      </div>
+                      <div className="mt-0.5 truncate text-[10px] text-ink-4">
+                        {identities[0]?.role || '未标注身份'}
+                      </div>
+                    </div>
+                  )}
+                  {editing ? (
+                    <IconButton
+                      className="!h-7 !w-7 hover:!text-danger"
+                      title="删除角色"
+                      onClick={() =>
+                        setDraft((prev) => (prev || []).filter((item) => item.id !== character.id))
+                      }
+                    >
+                      <Trash2 size={12} />
+                    </IconButton>
+                  ) : null}
+                </div>
+
+                {editing ? (
+                  <div className="flex flex-wrap gap-1">
+                    {(CHARACTER_COLORS as string[]).map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-label={`选择颜色 ${color}`}
+                        onClick={() => patch(character.id, { color })}
+                        className={cn(
+                          'h-3.5 w-3.5 rounded-full ring-offset-2 ring-offset-surface transition-transform',
+                          character.color === color ? 'scale-110 ring-2 ring-ink/30' : 'hover:scale-105',
+                        )}
+                        style={{ background: color }}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+
+                {identities.length ? (
+                  <div className="flex flex-wrap gap-1">
+                    {identities.map((identity) => (
+                      <span
+                        key={identity.id}
+                        className="rounded-full border border-line px-1.5 py-[1px] text-[9.5px] text-ink-4"
+                        title={identity.note || undefined}
+                      >
+                        {identity.name}
+                        {identity.role ? ` · ${identity.role}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                {editing ? (
+                  <div className="space-y-1">
+                    {identities.map((identity) => (
+                      <div key={identity.id} className="flex gap-1">
+                        <input
+                          className="field !py-1 !text-[10.5px]"
+                          value={identity.name}
+                          placeholder="称呼"
+                          onChange={(event) =>
+                            patchIdentities(
+                              character.id,
+                              identities.map((item) =>
+                                item.id === identity.id ? { ...item, name: event.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                        <input
+                          className="field !py-1 !text-[10.5px]"
+                          value={identity.role}
+                          placeholder="身份"
+                          onChange={(event) =>
+                            patchIdentities(
+                              character.id,
+                              identities.map((item) =>
+                                item.id === identity.id ? { ...item, role: event.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                        <IconButton
+                          className="!h-7 !w-7"
+                          title="删除这条身份"
+                          onClick={() =>
+                            patchIdentities(
+                              character.id,
+                              identities.filter((item) => item.id !== identity.id),
+                            )
+                          }
+                        >
+                          <Trash2 size={11} />
+                        </IconButton>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchIdentities(character.id, [
+                          ...identities,
+                          { id: uid('i'), name: '', role: '', note: '' },
+                        ])
+                      }
+                      className="text-[10px] text-ink-4 transition-colors hover:text-accent"
+                    >
+                      ＋ 添加身份
+                    </button>
+                  </div>
+                ) : character.desc ? (
+                  <p className="line-clamp-2 text-[10.5px] leading-[1.7] text-ink-4">
+                    {character.desc}
+                  </p>
+                ) : null}
+
+                {editing ? (
+                  <textarea
+                    className="field !py-1 !text-[10.5px] !leading-[1.7]"
+                    rows={1}
+                    value={character.desc}
+                    placeholder="简介（可选）"
+                    onChange={(event) => patch(character.id, { desc: event.target.value })}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(pending)}
+        title="导入角色档案"
+        description={pending ? `来自文件 ${pending.fileName}` : undefined}
+        confirmLabel="并入"
+        tone="primary"
+        onConfirm={applyImport}
+        onClose={() => setPending(null)}
+      >
+        {pending ? (
+          <div className="space-y-2">
+            <div className="rounded-xl border border-line bg-surface-2/60 px-3 py-2.5 font-mono text-[10.5px] text-ink-3">
+              新增 {pending.added} · 同名合并 {pending.merged}
+            </div>
+            <p className="text-[10.5px] leading-relaxed text-ink-4">
+              同名角色保留现有颜色，只补进新的身份轨迹；还需要点「保存」才会写回项目。
+            </p>
+          </div>
+        ) : null}
+      </ConfirmDialog>
+    </section>
+  );
+}

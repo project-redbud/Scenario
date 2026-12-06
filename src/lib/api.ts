@@ -1,4 +1,5 @@
 import type {
+  Character,
   Library,
   LoreEntry,
   WikiSearchResult,
@@ -531,6 +532,18 @@ export async function fetchProjectCharacters(
   });
   const data = await parseJson<{ characters: import('../types').Character[] }>(response);
   return data.characters || [];
+}
+
+export async function saveProjectCharacters(
+  projectId: string,
+  characters: Character[],
+): Promise<{ characters: Character[]; renamedScripts: number }> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/characters`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ characters }),
+  });
+  return parseJson<{ characters: Character[]; renamedScripts: number }>(response);
 }
 
 export async function reorderScript(

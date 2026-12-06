@@ -16,7 +16,7 @@ import {
 import { consumeAutoEdit, downloadFile, requestAutoEdit, scriptStats } from './lib/utils';
 import { copyScript, fetchBackupBundle } from './lib/api';
 import type { ProjectNode, Route, SiteNode } from './types';
-import { CharactersView } from './components/CharactersView';
+import { ProjectCharacters } from './components/ProjectCharacters';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { CreateDialog } from './components/CreateDialog';
 import { ExportDialog } from './components/ExportDialog';
@@ -594,7 +594,34 @@ function Shell({
                     editing={editing}
                   />
                 ) : null}
-                {route.view === 'characters' ? <CharactersView editing={editing} /> : null}
+                {route.view === 'characters' ? (
+                  <div className="anim-in mx-auto w-full max-w-[1060px]">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <div className="rule-label">CAST</div>
+                        <h1 className="mt-2 text-[26px] font-semibold tracking-tight text-ink sm:text-[30px]">
+                          角色档案
+                        </h1>
+                        <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-3">
+                          {projectRef?.project.name || '当前项目'}的角色档案，项目内所有剧本共用。
+                        </p>
+                      </div>
+                      <a
+                        href={projectRef ? href.project(projectRef.project.id) : href.sites()}
+                        className="font-mono text-[10px] text-ink-4 transition-colors hover:text-accent"
+                      >
+                        ← 回到项目
+                      </a>
+                    </div>
+                    {projectRef ? (
+                      <ProjectCharacters
+                        projectId={projectRef.project.id}
+                        projectName={projectRef.project.name}
+                        variant="page"
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
                 {route.view === 'print' ? <PrintView scriptId={route.scriptId} /> : null}
                 {route.view === 'scene' && route.sceneId ? (
                   <SceneView

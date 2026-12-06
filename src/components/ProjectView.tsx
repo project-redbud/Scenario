@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Archive, ArrowUpRight, ChevronDown, ChevronUp, Download, FilePlus2, Settings2 } from 'lucide-react';
+import { Archive, ArrowUpRight, BookOpen, ChevronDown, ChevronUp, Download, FilePlus2, Settings2 } from 'lucide-react';
 import { href } from '../lib/hooks';
 import { useWorkspace } from '../lib/workspace';
 import type { ProjectNode, SiteNode } from '../types';
 import { formatDate, pad2, tint } from '../lib/utils';
 import { Button, EmptyHint, IconButton, StatGrid, StatusBadge, useToast } from './ui';
+import { ProjectCharacters } from './ProjectCharacters';
+import { exportProjectStory } from '../lib/storyExport';
 
 export function ProjectView({
   project,
@@ -24,6 +26,19 @@ export function ProjectView({
   const { moveScript } = useWorkspace();
   const toast = useToast();
   const [moving, setMoving] = useState('');
+  const [storyBusy, setStoryBusy] = useState(false);
+
+  const exportStory = async () => {
+    setStoryBusy(true);
+    try {
+      await exportProjectStory(project);
+      toast('剧情已导出（Markdown，含角色档案）');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '导出剧情失败', 'error');
+    } finally {
+      setStoryBusy(false);
+    }
+  };
 
   const move = async (scriptId: string, dir: -1 | 1) => {
     if (moving) return;
@@ -78,6 +93,15 @@ export function ProjectView({
           <IconButton onClick={onArchive} title="移到归档" aria-label="归档项目">
             <Archive size={15} />
           </IconButton>
+          <Button
+            variant="outline"
+            onClick={() => void exportStory()}
+            disabled={storyBusy}
+            title="导出便于阅读的剧情（Markdown，含角色档案）"
+          >
+            <BookOpen size={13} />
+            <span className="hidden sm:inline">{storyBusy ? '生成中…' : '导出剧情'}</span>
+          </Button>
           <Button variant="outline" onClick={onExport} title="导出项目（含全部剧本）">
             <Download size={13} />
             <span className="hidden sm:inline">导出</span>
@@ -192,6 +216,7 @@ export function ProjectView({
         </div>
       )}
 
+      <ProjectCharacters projectId={project.id} projectName={project.name} />
     </div>
   );
 }
