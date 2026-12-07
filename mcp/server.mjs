@@ -198,8 +198,18 @@ async function saveScript(scriptId, script) {
   });
 }
 
+const MAX_SCENE_TEXT = 200_000;
+const MAX_SCENE_LINES = 5000;
+
 function parseSingleScene(text, label) {
   if (!text || !String(text).trim()) throw new Error(`${label} 为空`);
+  const raw = String(text);
+  if (raw.length > MAX_SCENE_TEXT) {
+    throw new Error(`${label} 过长（${raw.length} 字符），单场上限 ${MAX_SCENE_TEXT}，请拆分后再写`);
+  }
+  if (raw.split('\n').length > MAX_SCENE_LINES) {
+    throw new Error(`${label} 行数过多（上限 ${MAX_SCENE_LINES} 行），请拆分后再写`);
+  }
   const parsed = parseScript(String(text));
   if (parsed.scenes.length === 0) {
     throw new Error('没有解析出场景，请确认文本以「## 场景标题」开头');

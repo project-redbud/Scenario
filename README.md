@@ -62,6 +62,23 @@ ps aux | grep -E "mcp/server.mjs|node server.js" | grep -v grep   # 进程是否
 | 磁盘 100% | 访问日志没切割 | 用 `SCENARIO_LOG=quiet` 只记慢请求和错误，或在宝塔里给日志配切割 |
 | 服务没死但页面转圈 | 请求被卡住 | MCP 调用现在有 30 秒超时；`/api/health` 的 `uptime` 突变说明进程被重启过 |
 
+### CPU 被打满、nginx 跟着挂
+
+单核 VPS 上，Node 一旦有同步重活或进程数暴增，nginx 抢不到 CPU 就会 502。本版加了三道闸：
+
+| 环境变量 | 默认 | 作用 |
+| --- | --- | --- |
+| `SCENARIO_MAX_ACTIVE` | 6 | 同时处理的 API 请求上限，超出的排队 |
+| `SCENARIO_WRITE_PER_MIN` | 60 | 每分钟写请求（POST/PUT/DELETE）上限，超出返回 `429 + Retry-After` |
+| `SCENARIO_LOG` | `all` | 设为 `quiet` 只记录慢请求与错误 |
+
+`/api/health` 的 `limits.maxEventLoopBlockMs` 是**事件循环被阻塞的最长时间**：
+
+- 数字接近 0：说明 CPU 尖峰不是剧本服务的同步代码造成的，去看系统层面（进程数、宝塔任务、MySQL）
+- 出现几百毫秒到几秒：说明有重活（大剧本、超大场景文本），服务会打一行 `事件循环阻塞 xxx ms` 的日志，配合访问日志里那条耗时很长的请求一起看
+
+排查时先翻访问日志里 21:35 前后耗时最长的请求，再对照 `ps aux | grep mcp/server.mjs` 的进程数。
+
 ### 本版加固
 
 - MCP：每次调用 30 秒超时；每次工具调用写一行 stderr（`tool xxx ok 123ms`），方便对时间线；stdin 关闭或 stdout 断开即退出，避免僵尸进程。

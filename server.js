@@ -31,6 +31,48 @@ const KEY_FILE = path.join(DATA_DIR, '.access-key');
 const SECRET_FILE = path.join(DATA_DIR, '.auth-secret');
 const PORT = Number(process.env.PORT || 5175);
 const HOST = process.env.HOST || '127.0.0.1';
+/* ---------------- 负载保护：并发上限 / 写入限流 / 事件循环监控 ---------------- */
+const MAX_ACTIVE_REQUESTS = Number(process.env.SCENARIO_MAX_ACTIVE || 6);
+const WRITE_PER_MINUTE = Number(process.env.SCENARIO_WRITE_PER_MIN || 60);
+let activeRequests = 0;
+const activeWaiters = [];
+let maxEventLoopBlock = 0;
+let writeWindow = [];
+
+function acquireSlot() {
+  if (activeRequests < MAX_ACTIVE_REQUESTS) {
+    activeRequests += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => activeWaiters.push(resolve));
+}
+
+function releaseSlot() {
+  const next = activeWaiters.shift();
+  if (next) next();
+  else activeRequests = Math.max(0, activeRequests - 1);
+}
+
+/** 写请求按分钟限流：防止一次性几十个保存把单核 CPU 占满 */
+function allowWrite() {
+  const now = Date.now();
+  writeWindow = writeWindow.filter((stamp) => now - stamp < 60000);
+  if (writeWindow.length >= WRITE_PER_MINUTE) return false;
+  writeWindow.push(now);
+  return true;
+}
+
+setInterval(() => {
+  const started = Date.now();
+  setImmediate(() => {
+    const block = Date.now() - started;
+    if (block > 200) {
+      maxEventLoopBlock = Math.max(maxEventLoopBlock, block);
+      console.warn(`[scenario] 事件循环阻塞 ${block}ms（同期请求会排队）`);
+    }
+  });
+}, 2000).unref();
+
 const MAX_BODY = 8 * 1024 * 1024;
 const AUDIO_MAX = 30 * 1024 * 1024;
 const AUDIO_MIME = {
@@ -1003,6 +1045,28 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
+  // 负载保护：API 并发上限 + 写请求限流（防止一次批量调用把单核占满）
+  if (pathname.startsWith('/api')) {
+    await acquireSlot();
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      releaseSlot();
+    };
+    res.on('close', release);
+    res.on('finish', release);
+    if (
+      ['POST', 'PUT', 'DELETE'].includes(req.method) &&
+      pathname !== '/api/auth/login' &&
+      !allowWrite()
+    ) {
+      res.setHeader('Retry-After', '10');
+      sendJson(res, 429, { error: '写入过于频繁，请稍后再试（已触发限流保护）' });
+      return;
+    }
+  }
+
   res.on('finish', () => {
     const ms = Date.now() - startedAt;
     if (!pathname.startsWith('/api')) return;
@@ -1085,6 +1149,13 @@ const server = http.createServer(async (req, res) => {
           heapMB: Math.round(memory.heapUsed / 1024 / 1024),
         },
         logMode: process.env.SCENARIO_LOG || 'all',
+        limits: {
+          maxActiveRequests: MAX_ACTIVE_REQUESTS,
+          activeRequests,
+          writesPerMinute: WRITE_PER_MINUTE,
+          writesLastMinute: writeWindow.length,
+          maxEventLoopBlockMs: maxEventLoopBlock,
+        },
       });
       return;
     }
