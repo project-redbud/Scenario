@@ -60,6 +60,22 @@ sudo systemctl daemon-reload && sudo systemctl enable --now scenario-studio
 journalctl -u scenario-studio -n 100 --no-pager
 ```
 
+### 留一份健康时间线（建议）
+
+崩溃时手忙脚乱，事后又没有数据，是最难查的。仓库里带了一个每分钟记一次快照的脚本：
+
+```bash
+crontab -e
+* * * * * /www/wwwroot/scenario/deploy/healthcheck.sh
+```
+
+它把 `rss / heap / uptime / maxEventLoopBlockMs` 记到 `data/health.log`（只留最近 5000 行）。下次再出现尖峰或 502，直接看这个文件就能分清：
+
+- `uptime` 突然归零 → 进程被重启过
+- `rssMB` 一路涨到几百 → 内存问题
+- `maxEventLoopBlockMs` 变大 → 我们的同步代码卡住了
+- 整段时间没有记录 → 机器本身或 nginx 出问题
+
 ### 重启过机器之后
 
 `dmesg` 只保留**本次开机**的日志。如果崩完重启过机器，OOM 痕迹要看上一次启动：
