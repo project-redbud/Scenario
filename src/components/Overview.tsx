@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, ArrowUpRight, BookOpen, FileUp, PenLine, Sparkles }
 import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
-import { characterByName, cn, formatDate, pad2, primaryRole, rankCharacters, sceneStats, scriptStats, tint } from '../lib/utils';
+import { characterByName, cn, formatDate, pad2, sceneStats, scriptStats, tint } from '../lib/utils';
 import { Avatar, Button, Chip, IconButton } from './ui';
 import { GAMEPLAY_BY_KEY } from '../../shared/gameplay.js';
 
@@ -22,10 +22,6 @@ export function Overview({
   const ref = findScript(scriptId);
   const stats = scriptStats(script);
   const firstScene = script.scenes[0];
-
-  const rankedCharacters = rankCharacters(script);
-  const previewCharacters = rankedCharacters.slice(0, 6);
-  const hiddenCharacters = rankedCharacters.length - previewCharacters.length;
 
   return (
     <div className="anim-in mx-auto w-full max-w-[1040px]">
@@ -137,94 +133,6 @@ export function Overview({
             开始写作
           </Button>
         </div>
-      ) : null}
-
-      {/* Characters */}
-      <div className="mt-14 flex items-end justify-between gap-4">
-        <div>
-          <div className="rule-label">角色档案</div>
-          <h2 className="mt-2.5 flex flex-wrap items-baseline gap-2 text-[20px] font-semibold tracking-tight text-ink">
-            {script.characters.length
-              ? `${script.characters.length} 位角色贯穿其中`
-              : '还没有角色'}
-            {script.characters.length > 1 ? (
-              <span className="font-mono text-[9px] font-normal tracking-[0.16em] text-ink-4">
-                按台词数排序
-              </span>
-            ) : null}
-          </h2>
-        </div>
-        <a
-          href={href.characters(scriptId)}
-          className="group flex shrink-0 items-center gap-1 text-[11.5px] text-ink-3 transition-colors hover:text-accent"
-        >
-          全部角色
-          <ArrowUpRight size={12} className="transition-transform group-hover:-translate-y-0.5" />
-        </a>
-      </div>
-
-      {script.characters.length === 0 ? (
-        <div className="mt-5 rounded-2xl border border-dashed border-line-strong bg-surface-2/40 px-6 py-8 text-center">
-          <p className="text-[12px] leading-[1.8] text-ink-3">
-            写台词时输入新的说话人名字，会自动创建角色并分配标识色。
-          </p>
-          <a
-            href={href.characters(scriptId)}
-            className="mt-2.5 inline-flex text-[11.5px] text-accent hover:underline"
-          >
-            去角色档案添加 →
-          </a>
-        </div>
-      ) : null}
-
-      <div
-        className={cn(
-          'mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3',
-          script.characters.length === 0 && 'hidden',
-        )}
-      >
-        {previewCharacters.map(({ character, lines, scenes }) => {
-          return (
-            <a
-              key={character.id}
-              href={href.characters(scriptId)}
-              className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-5 transition-all hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_34px_-22px_rgba(20,18,12,0.4)]"
-            >
-              <span
-                className="absolute inset-x-0 top-0 h-[2px]"
-                style={{ background: tint(character.color, 0.75) }}
-              />
-              <div className="flex items-center gap-3">
-                <Avatar name={character.name} color={character.color} size={34} />
-                <div className="min-w-0">
-                  <div className="truncate text-[14px] font-semibold text-ink">
-                    {character.name}
-                  </div>
-                  <div className="mt-0.5 truncate text-[10.5px] text-ink-4">
-                    {primaryRole(character) || '未标注身份'}
-                  </div>
-                </div>
-              </div>
-              <p className="mt-3 min-h-[38px] text-[11.5px] leading-[1.75] text-ink-3">
-                {character.desc || '还没有写下这个角色的注脚。'}
-              </p>
-              <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 font-mono text-[9.5px] text-ink-4">
-                <span>{lines} LINES</span>
-                <span>{scenes} SCENES</span>
-              </div>
-            </a>
-          );
-        })}
-      </div>
-
-      {hiddenCharacters > 0 ? (
-        <a
-          href={href.characters(scriptId)}
-          className="mt-3 flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong bg-surface-2/40 px-4 py-3 text-[11.5px] text-ink-3 transition-colors hover:border-accent/40 hover:text-accent"
-        >
-          还有 {hiddenCharacters} 位角色 · 查看完整档案
-          <ArrowUpRight size={12} />
-        </a>
       ) : null}
 
       {/* Scenes */}

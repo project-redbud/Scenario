@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Archive, ArrowUpRight, BookOpen, ChevronDown, ChevronUp, Download, FilePlus2, Settings2 } from 'lucide-react';
+import { Archive, ArrowUpRight, BookOpen, ChevronDown, ChevronUp, Download, FilePlus2, Settings2, Users } from 'lucide-react';
 import { href } from '../lib/hooks';
 import { useWorkspace } from '../lib/workspace';
 import type { ProjectNode, SiteNode } from '../types';
-import { formatDate, pad2, tint } from '../lib/utils';
-import { Button, EmptyHint, IconButton, StatGrid, StatusBadge, useToast } from './ui';
-import { ProjectCharacters } from './ProjectCharacters';
+import { formatDate, pad2, primaryRole, tint } from '../lib/utils';
+import { Avatar, Button, EmptyHint, IconButton, StatGrid, StatusBadge, useToast } from './ui';
 import { exportProjectStory } from '../lib/storyExport';
 
 export function ProjectView({
@@ -56,6 +55,7 @@ export function ProjectView({
     (sum, script) => sum + (script.stats?.beats || 0),
     0,
   );
+  const characters = project.characters || [];
   const wordTotal = project.scripts.reduce(
     (sum, script) => sum + (script.stats?.words || 0),
     0,
@@ -216,7 +216,60 @@ export function ProjectView({
         </div>
       )}
 
-      <ProjectCharacters projectId={project.id} projectName={project.name} />
+      <section id="p-characters" className="mt-10 scroll-mt-24">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          <div className="flex flex-wrap items-baseline gap-2">
+            <Users size={14} className="self-center text-ink-4" />
+            <h2 className="text-[16px] font-semibold tracking-tight text-ink">角色档案</h2>
+            <span className="font-mono text-[10px] text-ink-4">{characters.length} 位</span>
+            <span className="text-[10px] text-ink-4">项目内剧本共用</span>
+          </div>
+          <a
+            href={href.projectCharacters(project.id)}
+            className="group flex items-center gap-1 text-[11px] text-ink-3 transition-colors hover:text-accent"
+          >
+            查看完整档案
+            <ArrowUpRight size={12} className="transition-transform group-hover:-translate-y-0.5" />
+          </a>
+        </div>
+
+        {characters.length === 0 ? (
+          <p className="mt-4 text-[11.5px] text-ink-4">
+            还没有角色。
+            <a
+              href={href.projectCharacters(project.id)}
+              className="ml-1 text-accent hover:underline"
+            >
+              去添加 →
+            </a>
+          </p>
+        ) : (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {characters.slice(0, 8).map((character) => (
+              <a
+                key={character.id}
+                href={href.projectCharacters(project.id)}
+                className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3 transition-colors hover:border-line-strong hover:bg-surface-2"
+                title={character.desc || character.name}
+              >
+                <Avatar name={character.name} color={character.color} size={22} />
+                <span className="text-[11.5px] text-ink-2">{character.name}</span>
+                <span className="max-w-[80px] truncate text-[9.5px] text-ink-4">
+                  {primaryRole(character)}
+                </span>
+              </a>
+            ))}
+            {characters.length > 8 ? (
+              <a
+                href={href.projectCharacters(project.id)}
+                className="flex items-center rounded-full border border-dashed border-line-strong px-3 py-1 font-mono text-[10px] text-ink-4 transition-colors hover:border-accent/40 hover:text-accent"
+              >
+                +{characters.length - 8}
+              </a>
+            ) : null}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -16,7 +16,7 @@ import {
 import { consumeAutoEdit, downloadFile, requestAutoEdit, scriptStats } from './lib/utils';
 import { copyScript, fetchBackupBundle } from './lib/api';
 import type { ProjectNode, Route, SiteNode } from './types';
-import { ProjectCharacters } from './components/ProjectCharacters';
+import { ProjectCharactersPage, ScriptCharactersRedirect } from './components/ProjectCharactersPage';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { CreateDialog } from './components/CreateDialog';
 import { ExportDialog } from './components/ExportDialog';
@@ -451,6 +451,9 @@ function Shell({
   } else {
     if (siteNode) crumbs.push({ label: siteNode.name, href: href.site(siteNode.id) });
     if (projectNode) crumbs.push({ label: projectNode.name, href: href.project(projectNode.id) });
+    if (route.name === 'project' && route.view === 'characters') {
+      crumbs.push({ label: '角色档案' });
+    }
     if (scriptRef) {
       crumbs.push({
         label: script?.meta.title || scriptRef.script.title,
@@ -471,6 +474,8 @@ function Shell({
       parts.push('归档', '剧本工作台');
     } else if (route.name === 'lore') {
       parts.push('设定集', '剧本工作台');
+    } else if (route.name === 'project' && route.view === 'characters') {
+      parts.push('角色档案', projectNode?.name || '项目');
     } else if (route.name === 'script' && script) {
       if (route.view === 'scene' && currentScene) {
         parts.push(currentScene.title, script.meta.title);
@@ -562,14 +567,18 @@ function Shell({
 
           {route.name === 'project' ? (
             projectNode && siteNode ? (
-              <ProjectView
-                project={projectNode}
-                site={siteNode}
-                onCreateScript={openCreateScript}
-                onEdit={() => setProjectDialog({ open: true, project: projectNode })}
-                onArchive={askArchiveProject}
-                onExport={() => setExportProjectOpen(true)}
-              />
+              route.view === 'characters' ? (
+                <ProjectCharactersPage project={projectNode} />
+              ) : (
+                <ProjectView
+                  project={projectNode}
+                  site={siteNode}
+                  onCreateScript={openCreateScript}
+                  onEdit={() => setProjectDialog({ open: true, project: projectNode })}
+                  onArchive={askArchiveProject}
+                  onExport={() => setExportProjectOpen(true)}
+                />
+              )
             ) : (
               <NotFound label="项目" />
             )
@@ -595,32 +604,7 @@ function Shell({
                   />
                 ) : null}
                 {route.view === 'characters' ? (
-                  <div className="anim-in mx-auto w-full max-w-[1060px]">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div>
-                        <div className="rule-label">CAST</div>
-                        <h1 className="mt-2 text-[26px] font-semibold tracking-tight text-ink sm:text-[30px]">
-                          角色档案
-                        </h1>
-                        <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-3">
-                          {projectRef?.project.name || '当前项目'}的角色档案，项目内所有剧本共用。
-                        </p>
-                      </div>
-                      <a
-                        href={projectRef ? href.project(projectRef.project.id) : href.sites()}
-                        className="font-mono text-[10px] text-ink-4 transition-colors hover:text-accent"
-                      >
-                        ← 回到项目
-                      </a>
-                    </div>
-                    {projectRef ? (
-                      <ProjectCharacters
-                        projectId={projectRef.project.id}
-                        projectName={projectRef.project.name}
-                        variant="page"
-                      />
-                    ) : null}
-                  </div>
+                  <ScriptCharactersRedirect scriptId={route.scriptId} />
                 ) : null}
                 {route.view === 'print' ? <PrintView scriptId={route.scriptId} /> : null}
                 {route.view === 'scene' && route.sceneId ? (

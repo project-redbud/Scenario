@@ -113,6 +113,8 @@ export interface ScriptSummary {
 }
 
 export interface ProjectNode {
+  /** 项目级角色档案（列表接口会带回来；详情用于预览） */
+  characters?: Character[];
   id: string;
   name: string;
   description: string;
@@ -165,7 +167,7 @@ export type Route =
   | { name: 'lore'; entryId?: string }
   | { name: 'trash' }
   | { name: 'site'; siteId: string }
-  | { name: 'project'; projectId: string }
+  | { name: 'project'; projectId: string; view?: 'characters' }
   | {
       name: 'script';
       scriptId: string;

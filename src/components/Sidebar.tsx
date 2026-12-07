@@ -163,6 +163,20 @@ export function SidebarInner({
           ) : null}
         </div>
 
+        {route.name === 'project' ? (
+          <div className="mt-5 space-y-0.5">
+            <NavItem
+              href={href.projectCharacters(route.projectId)}
+              active={route.view === 'characters'}
+              icon={<Users size={14} />}
+              badge={projectRef?.project.characters?.length ?? 0}
+              onNavigate={onNavigate}
+            >
+              角色档案
+            </NavItem>
+          </div>
+        ) : null}
+
         {route.name === 'script' ? (
           <>
             <div className="mt-5 space-y-0.5">
@@ -173,15 +187,6 @@ export function SidebarInner({
                 onNavigate={onNavigate}
               >
                 剧本总览
-              </NavItem>
-              <NavItem
-                href={href.characters(route.scriptId)}
-                active={route.view === 'characters'}
-                icon={<Users size={14} />}
-                badge={script?.characters.length ?? 0}
-                onNavigate={onNavigate}
-              >
-                角色档案
               </NavItem>
             </div>
 

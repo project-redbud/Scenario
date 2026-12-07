@@ -40,6 +40,10 @@ const HEADING_RE = /^(#{1,4})\s+(.+)$/;
 const BREAK_RE = /^(?:[-*=_—]{3,})\s*(.*)$/;
 /** 单行前缀：【显示：黑衣人的声音】夜阑（冷笑）：…… */
 const ALIAS_RE = /^【(?:显示|代称|别名)\s*[:：]\s*([^】]+)】\s*/;
+/** 场景/舞台指示行：【场景】二人从四楼下到一楼大厅……（导出时也会带上这个前缀） */
+const STAGE_LINE_RE = /^[[【]\s*场景\s*[\]】]\s*(.*)$/;
+const STAGE_PREFIX_RE = /^[[【]\s*场景\s*[\]】]/;
+
 /** 音频提示行：[音频] 雨夜主题（淡入 2s） → /api/audio/xxx.mp3 */
 const AUDIO_RE = /^[[【]\s*音频\s*[\]】]\s*(.*)$/;
 const AUDIO_SRC_RE = /\s*(?:→|->)\s*(\S+)\s*$/;
@@ -309,6 +313,20 @@ export function parseScript(text, options = {}) {
     if (!text) return;
     if (!current) startScene('');
 
+    // 显式场景标记：【场景】…，导出后再次导入仍保持 stage
+    const stage = text.match(STAGE_LINE_RE);
+    if (stage) {
+      pushLine({
+        id: nextLineId('l'),
+        type: 'stage',
+        speaker: '',
+        display: '',
+        cue: '',
+        text: stage[1].trim(),
+      });
+      return;
+    }
+
     const speech = matchSpeech(text, known);
     if (speech) {
       let speaker = speech.speaker;
@@ -555,6 +573,11 @@ function serializeLine(line) {
     const note = line.cue ? `（${line.cue}）` : '';
     const src = line.src ? ` → ${line.src}` : '';
     return `[音频] ${line.text || ''}${note}${src}`.trimEnd();
+  }
+  if (line.type === 'stage') {
+    // 舞台指示带显式前缀，避免再次导入时被当成动作
+    const body = line.text || '';
+    return STAGE_PREFIX_RE.test(body) ? body : `【场景】${body}`;
   }
   return line.text || '';
 }
