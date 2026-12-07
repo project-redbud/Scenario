@@ -1,0 +1,22 @@
+# systemd 单元示例（不用 pm2 时）
+# 1) 把 WorkingDirectory / ExecStart 换成实际路径
+# 2) sudo cp deploy/scenario-studio.service /etc/systemd/system/
+# 3) sudo systemctl daemon-reload && sudo systemctl enable --now scenario-studio
+[Unit]
+Description=Scenario Studio
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/www/wwwroot/scenario
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+Environment=NODE_ENV=production
+Environment=SCENARIO_LOG=quiet
+# 内存上限交给 systemd（pm2 用 max_memory_restart）
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

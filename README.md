@@ -36,6 +36,40 @@ npm run typecheck  # TypeScript 检查
 
 ## 部署与排障（Ubuntu / 宝塔）
 
+### 常驻运行（强烈建议）
+
+不要用 `nohup` 或宝塔「终端」裸跑：进程崩了没人拉起，nginx 就一直 502。
+
+**pm2（推荐）**
+
+```bash
+npm i -g pm2
+cd /path/to/scenario
+pm2 start ecosystem.config.js     # 仓库里已带：崩溃自动重启、512M 内存上限、限流参数
+pm2 save && pm2 startup           # 开机自启（按提示执行输出的那条命令）
+pm2 install pm2-logrotate         # 日志切割，避免磁盘写满
+pm2 logs scenario-studio --lines 100
+```
+
+**systemd**
+
+```bash
+sudo cp deploy/scenario-studio.service /etc/systemd/system/
+# 先改里面的 WorkingDirectory / ExecStart 为实际路径
+sudo systemctl daemon-reload && sudo systemctl enable --now scenario-studio
+journalctl -u scenario-studio -n 100 --no-pager
+```
+
+### 服务没响应时的三步
+
+```bash
+ss -lntp | grep 5175                     # 1. 有没有在监听（没输出就是进程没了）
+pm2 status   /   systemctl status scenario-studio   # 2. 守护进程状态与重启次数
+pm2 logs scenario-studio --lines 100     # 3. 最近日志（崩溃栈 / OOM / 被 kill）
+```
+
+`/api/health` 完全没输出、`ps` 里也没有 `node server.js`，就是进程已经退出；此时先看第 3 步的日志末尾，再决定是修代码还是加内存。
+
 ### 自检
 
 ```bash
