@@ -60,6 +60,22 @@ sudo systemctl daemon-reload && sudo systemctl enable --now scenario-studio
 journalctl -u scenario-studio -n 100 --no-pager
 ```
 
+### 重启过机器之后
+
+`dmesg` 只保留**本次开机**的日志。如果崩完重启过机器，OOM 痕迹要看上一次启动：
+
+```bash
+journalctl --list-boots | tail -5
+journalctl -k -b -1 | grep -i -E "out of memory|killed process|segfault" | tail
+journalctl -b -1 --since "21:20" --until "21:45" | tail -100
+```
+
+另外确认服务是**开机自启**的（没 enable 的话，重启后就是 502）：
+
+```bash
+systemctl is-enabled scenario-studio     # 或 pm2 startup 是否执行过
+```
+
 ### 服务没响应时的三步
 
 ```bash
