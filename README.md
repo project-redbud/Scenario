@@ -34,6 +34,39 @@ npm run seed       # 重置为一份示例站点/项目/剧本（会覆盖 libra
 npm run typecheck  # TypeScript 检查
 ```
 
+## 部署与排障（Ubuntu / 宝塔）
+
+### 自检
+
+```bash
+curl -s http://127.0.0.1:5175/api/health   # 不需要密钥；看 pid / uptime / memory
+node mcp/server.mjs --check                # MCP 配置自检：地址、密钥、能否连上
+```
+
+`/api/health` 返回 `memory.rssMB` / `heapMB` / `uptime`。内存持续上涨通常不是正常波动，先怀疑进程被重复拉起。
+
+### 服务器整机卡死时按这个顺序查
+
+```bash
+free -h                                    # 内存是否被吃光（available 接近 0）
+df -h                                      # 磁盘是否满（宝塔日志/备份常见）
+dmesg -T | grep -i -E "out of memory|killed process" | tail -20   # 是否触发 OOM killer
+ps aux --sort=-%mem | head -10             # 谁在占内存
+ps aux | grep -E "mcp/server.mjs|node server.js" | grep -v grep   # 进程是否重复
+```
+
+| 现象 | 常见原因 | 处理 |
+| --- | --- | --- |
+| `dmesg` 出现 `Killed process ... node` | 内存不足，被内核 OOM 杀掉 | 加 swap；确认 MCP 只有一个进程；`/api/health` 看 rss |
+| `ps` 里出现多个 `mcp/server.mjs` | MCP 客户端每次调用都新起进程 / 断开后没回收 | 升级客户端或改成常驻；本版 MCP 在 stdin 关闭、stdout 断开时会主动退出 |
+| 磁盘 100% | 访问日志没切割 | 用 `SCENARIO_LOG=quiet` 只记慢请求和错误，或在宝塔里给日志配切割 |
+| 服务没死但页面转圈 | 请求被卡住 | MCP 调用现在有 30 秒超时；`/api/health` 的 `uptime` 突变说明进程被重启过 |
+
+### 本版加固
+
+- MCP：每次调用 30 秒超时；每次工具调用写一行 stderr（`tool xxx ok 123ms`），方便对时间线；stdin 关闭或 stdout 断开即退出，避免僵尸进程。
+- 服务端：`/api/health` 带内存与运行时长；未捕获异常只记录不退出（一次请求不该把整个服务带走）；访问日志可用 `SCENARIO_LOG=quiet` 降噪。
+
 ## 三级结构
 
 ```text

@@ -1005,9 +1005,10 @@ const server = http.createServer(async (req, res) => {
 
   res.on('finish', () => {
     const ms = Date.now() - startedAt;
-    if (pathname.startsWith('/api')) {
-      console.log(`${req.method} ${pathname} → ${res.statusCode} (${ms}ms)`);
-    }
+    if (!pathname.startsWith('/api')) return;
+    // SCENARIO_LOG=quiet：只记录慢请求与错误，避免长期运行把日志写满
+    if (process.env.SCENARIO_LOG === 'quiet' && res.statusCode < 400 && ms < 500) return;
+    console.log(`${req.method} ${pathname} → ${res.statusCode} (${ms}ms)`);
   });
 
   try {
@@ -1071,7 +1072,20 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, service: 'scenario-studio', time: new Date().toISOString() });
+      const memory = process.memoryUsage();
+      sendJson(res, 200, {
+        ok: true,
+        service: 'scenario-studio',
+        time: new Date().toISOString(),
+        pid: process.pid,
+        node: process.version,
+        uptime: Math.round(process.uptime()),
+        memory: {
+          rssMB: Math.round(memory.rss / 1024 / 1024),
+          heapMB: Math.round(memory.heapUsed / 1024 / 1024),
+        },
+        logMode: process.env.SCENARIO_LOG || 'all',
+      });
       return;
     }
 
@@ -2219,6 +2233,13 @@ server.listen(PORT, HOST, () => {
   console.log(
     `[scenario] 数据 data/library.json · ${active.sites.length} 站点 / ${projectCount} 项目 / ${scriptCount} 剧本`,
   );
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[scenario] unhandledRejection', reason);
+});
+process.on('uncaughtException', (error) => {
+  console.error('[scenario] uncaughtException', error);
 });
 
 process.on('SIGINT', () => {

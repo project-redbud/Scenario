@@ -75,8 +75,16 @@ async function api(pathname, options = {}) {
 
   let response;
   try {
-    response = await fetch(`${BASE_URL}${pathname}`, { ...options, headers });
+    // 超时保护：服务卡住时不要把调用无限挂起（也避免调用方反复重试堆积）
+    response = await fetch(`${BASE_URL}${pathname}`, {
+      ...options,
+      headers,
+      signal: AbortSignal.timeout(30000),
+    });
   } catch (error) {
+    if (error?.name === 'TimeoutError') {
+      throw new Error(`剧本服务 ${BASE_URL} 超过 30 秒没有响应，请检查服务状态`);
+    }
     throw new Error(
       `无法连接剧本服务 ${BASE_URL}，请先启动（npm start）。原始错误：${error.message}`,
     );
@@ -95,6 +103,11 @@ async function api(pathname, options = {}) {
         ACCESS_KEY
           ? '访问密钥被拒绝：检查 mcp/config.json 里的 key 是否与目标服务一致'
           : `还没有配置访问密钥：在 ${CONFIG_FILE} 里填 "key"，或设置环境变量 SCENARIO_KEY`,
+      );
+    }
+    if ([502, 503, 504].includes(response.status)) {
+      throw new Error(
+        `HTTP ${response.status}：网关连不上剧本服务。请确认服务器上的 Node 进程还在运行（宝塔 Node 项目 / pm2 状态），必要时看系统日志是否 OOM`,
       );
     }
     const detail = data && typeof data === 'object' ? data.error : String(data || '');
@@ -481,9 +494,13 @@ async function handleRequest(message) {
     if (!handler) {
       return errorResult(`未知工具：${name}`);
     }
+    const startedAt = Date.now();
     try {
-      return await handler(params?.arguments || {});
+      const result = await handler(params?.arguments || {});
+      log(`tool ${name} ok ${Date.now() - startedAt}ms`);
+      return result;
     } catch (error) {
+      log(`tool ${name} fail ${Date.now() - startedAt}ms · ${error?.message || error}`);
       return errorResult(error instanceof Error ? error.message : String(error));
     }
   }
@@ -513,21 +530,33 @@ function start() {
     if (message.id === undefined) return; // 通知，不需要回复
 
     // 串行处理，保证同一连接内写入顺序可控
-    queue = queue.then(async () => {
-      try {
-        const result = await handleRequest(message);
-        send({ jsonrpc: '2.0', id: message.id, result });
-      } catch (error) {
-        send({
-          jsonrpc: '2.0',
-          id: message.id,
-          error: { code: error.code || -32603, message: error.message || '内部错误' },
-        });
-      }
-    });
+    queue = queue
+      .then(async () => {
+        try {
+          const result = await handleRequest(message);
+          send({ jsonrpc: '2.0', id: message.id, result });
+        } catch (error) {
+          try {
+            send({
+              jsonrpc: '2.0',
+              id: message.id,
+              error: { code: error.code || -32603, message: error.message || '内部错误' },
+            });
+          } catch (sendError) {
+            log(`回写失败：${sendError.message}`);
+          }
+        }
+      })
+      .catch((error) => log(`队列异常：${error?.message || error}`));
   });
 
   reader.on('close', () => process.exit(0));
+
+  // 客户端断开时写 stdout 会 EPIPE：直接退出，避免残留进程越积越多
+  process.stdout.on('error', (error) => {
+    log(`stdout 已关闭：${error.message}`);
+    process.exit(0);
+  });
   log(
     `ready · ${BASE_URL} · ${ACCESS_KEY ? `密钥来自 ${KEY_SOURCE}` : '未配置密钥（见 mcp/config.json）'}`,
   );
