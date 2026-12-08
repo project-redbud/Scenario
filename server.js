@@ -1797,7 +1797,41 @@ const server = http.createServer(async (req, res) => {
       const ref = findProject(library, projectId);
       if (!ref) throw new HttpError(404, '项目不存在');
       if (req.method === 'GET') {
-        sendJson(res, 200, { characters: ref.project.characters || [] });
+        const characters = ref.project.characters || [];
+        if (url.searchParams.get('stats') === '1') {
+          // 统计全项目：每个角色的台词句数与出场场次
+          const stats = {};
+          for (const character of characters) {
+            stats[character.name] = { lines: 0, scenes: 0 };
+          }
+          for (const entry of ref.project.scripts || []) {
+            let script;
+            try {
+              script = JSON.parse(await fs.readFile(scriptFile(entry.id), 'utf8'));
+            } catch {
+              continue;
+            }
+            for (const scene of script.scenes || []) {
+              const seen = new Set();
+              for (const beat of scene.beats || []) {
+                for (const line of beat.lines || []) {
+                  if (line.type !== 'dialogue') continue;
+                  const bucket = stats[line.speaker];
+                  if (!bucket) continue;
+                  bucket.lines += 1;
+                  seen.add(line.speaker);
+                }
+              }
+              for (const name of scene.cast || []) {
+                if (stats[name]) seen.add(name);
+              }
+              for (const name of seen) stats[name].scenes += 1;
+            }
+          }
+          sendJson(res, 200, { characters, stats });
+          return;
+        }
+        sendJson(res, 200, { characters });
         return;
       }
       if (req.method === 'PUT') {

@@ -523,15 +523,28 @@ export async function wikiSearch(q: string): Promise<WikiSearchResult[]> {
 
 /* ---------------- 项目级角色同步 / 剧本排序 ---------------- */
 
+export interface CharacterStat {
+  lines: number;
+  scenes: number;
+}
+
 export async function fetchProjectCharacters(
   projectId: string,
-): Promise<import('../types').Character[]> {
-  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/characters`, {
-    headers: { Accept: 'application/json' },
-    cache: 'no-store',
-  });
-  const data = await parseJson<{ characters: import('../types').Character[] }>(response);
-  return data.characters || [];
+  withStats = false,
+): Promise<{
+  characters: import('../types').Character[];
+  stats: Record<string, CharacterStat>;
+}> {
+  const query = withStats ? '?stats=1' : '';
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/characters${query}`,
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+  );
+  const data = await parseJson<{
+    characters: import('../types').Character[];
+    stats?: Record<string, CharacterStat>;
+  }>(response);
+  return { characters: data.characters || [], stats: data.stats || {} };
 }
 
 export async function saveProjectCharacters(

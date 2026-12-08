@@ -87,11 +87,11 @@ export function Overview({
         </div>
 
         <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[10px] tracking-wide text-ink-4">
-          <span>SCENES {pad2(stats.scenes)}</span>
+          <span>场次 {pad2(stats.scenes)}</span>
           <span className="h-3 w-px bg-line" />
-          <span>SHOTS {pad2(stats.beats)}</span>
+          <span>分镜 {pad2(stats.beats)}</span>
           <span className="h-3 w-px bg-line" />
-          <span>LINES {pad2(stats.lines)}</span>
+          <span>行 {pad2(stats.lines)}</span>
           <span className="h-3 w-px bg-line" />
           <span>更新于 {formatDate(script.meta.updatedAt)}</span>
         </div>
@@ -100,7 +100,7 @@ export function Overview({
       {/* Stats */}
       <div className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-4">
         {[
-          { label: '场景', value: stats.scenes, unit: 'SCENES' },
+          { label: '场次', value: stats.scenes, unit: 'SCENES' },
           { label: '分镜', value: stats.beats, unit: 'SHOTS' },
           { label: '台词', value: stats.dialogue, unit: 'DIALOGUE' },
           { label: '字数', value: stats.words, unit: 'CHARS' },
@@ -139,7 +139,7 @@ export function Overview({
       <div className="mt-14">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <div className="rule-label">SCENES</div>
+            <div className="rule-label">场次</div>
             <h2 className="mt-2.5 text-[20px] font-semibold tracking-tight text-ink">场次目录</h2>
           </div>
           <span className="font-mono text-[10px] tracking-wide text-ink-4">

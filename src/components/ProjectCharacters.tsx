@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Download, PencilLine, Plus, Trash2, Upload, Users } from 'lucide-react';
+import { ArrowUpRight, Download, PencilLine, Plus, Trash2, Upload, Users } from 'lucide-react';
 import { CHARACTER_COLORS } from '../../shared/parser.js';
 import {
   fetchProjectCharacters,
   saveProjectCharacters,
+  type CharacterStat,
 } from '../lib/api';
 import { useWorkspace } from '../lib/workspace';
+import { href } from '../lib/hooks';
 import { mergeCharacters, parseCharacterFile, type MergeSummary } from '../lib/characterIO';
 import type { Character, Identity } from '../types';
 import { cn, identitiesOf, tint, uid } from '../lib/utils';
@@ -43,6 +45,91 @@ function downloadProjectCharacters(title: string, characters: Character[]) {
   URL.revokeObjectURL(url);
 }
 
+/** 项目页的紧凑预览：按全项目台词数排序，点进去看完整档案 */
+export function ProjectCharactersPreview({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<{
+    characters: Character[];
+    stats: Record<string, CharacterStat>;
+  } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchProjectCharacters(projectId, true)
+      .then((next) => {
+        if (alive) setData(next);
+      })
+      .catch(() => {
+        if (alive) setData({ characters: [], stats: {} });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [projectId]);
+
+  const characters = data?.characters || [];
+  const stats = data?.stats || {};
+  const sorted = [...characters].sort((a, b) => {
+    const delta = (stats[b.name]?.lines || 0) - (stats[a.name]?.lines || 0);
+    return delta !== 0 ? delta : a.name.localeCompare(b.name, 'zh');
+  });
+
+  return (
+    <section id="p-characters" className="mt-10 scroll-mt-24">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <Users size={14} className="self-center text-ink-4" />
+          <h2 className="text-[16px] font-semibold tracking-tight text-ink">角色档案</h2>
+          <span className="font-mono text-[10px] text-ink-4">{characters.length} 位</span>
+          <span className="text-[10px] text-ink-4">项目内剧本共用 · 按台词数排序</span>
+        </div>
+        <a
+          href={href.projectCharacters(projectId)}
+          className="group flex items-center gap-1 text-[11px] text-ink-3 transition-colors hover:text-accent"
+        >
+          查看完整档案
+          <ArrowUpRight size={12} className="transition-transform group-hover:-translate-y-0.5" />
+        </a>
+      </div>
+
+      {data === null ? (
+        <p className="mt-4 text-[11px] text-ink-4">统计台词中…</p>
+      ) : sorted.length === 0 ? (
+        <p className="mt-4 text-[11.5px] text-ink-4">
+          还没有角色。
+          <a href={href.projectCharacters(projectId)} className="ml-1 text-accent hover:underline">
+            去添加 →
+          </a>
+        </p>
+      ) : (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {sorted.slice(0, 8).map((character) => (
+            <a
+              key={character.id}
+              href={href.projectCharacters(projectId)}
+              className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3 transition-colors hover:border-line-strong hover:bg-surface-2"
+              title={character.desc || character.name}
+            >
+              <Avatar name={character.name} color={character.color} size={22} />
+              <span className="text-[11.5px] text-ink-2">{character.name}</span>
+              <span className="font-mono text-[9px] text-ink-4">
+                {stats[character.name]?.lines ?? 0} 句
+              </span>
+            </a>
+          ))}
+          {sorted.length > 8 ? (
+            <a
+              href={href.projectCharacters(projectId)}
+              className="flex items-center rounded-full border border-dashed border-line-strong px-3 py-1 font-mono text-[10px] text-ink-4 transition-colors hover:border-accent/40 hover:text-accent"
+            >
+              +{sorted.length - 8}
+            </a>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** 项目级角色档案：项目页区块与「角色档案」页共用 */
 export function ProjectCharacters({
   projectId,
@@ -57,6 +144,7 @@ export function ProjectCharacters({
   const { refresh } = useWorkspace();
   const fileRef = useRef<HTMLInputElement>(null);
   const [characters, setCharacters] = useState<Character[] | null>(null);
+  const [stats, setStats] = useState<Record<string, CharacterStat>>({});
   const [draft, setDraft] = useState<Character[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,8 +152,9 @@ export function ProjectCharacters({
 
   const load = useCallback(async () => {
     try {
-      const list = await fetchProjectCharacters(projectId);
-      setCharacters(list);
+      const data = await fetchProjectCharacters(projectId, true);
+      setCharacters(data.characters);
+      setStats(data.stats);
     } catch (err) {
       toast(err instanceof Error ? err.message : '读取角色档案失败', 'error');
       setCharacters([]);
@@ -123,6 +212,7 @@ export function ProjectCharacters({
       setEditing(false);
       setDraft(null);
       await refresh();
+      await load();
       toast(
         result.renamedScripts
           ? `角色档案已保存，${result.renamedScripts} 个剧本同步了改名`
@@ -155,7 +245,12 @@ export function ProjectCharacters({
   };
 
   const list = characters || [];
-  const shown = editing ? draft || [] : list;
+  const rawShown = editing ? draft || [] : list;
+  // 按全项目台词数从多到少排序（同数按名字）
+  const shown = [...rawShown].sort((a, b) => {
+    const delta = (stats[b.name]?.lines || 0) - (stats[a.name]?.lines || 0);
+    return delta !== 0 ? delta : a.name.localeCompare(b.name, 'zh');
+  });
   const isPage = variant === 'page';
 
   return (
@@ -171,7 +266,7 @@ export function ProjectCharacters({
               <Users size={14} className="self-center text-ink-4" />
               <h2 className="text-[16px] font-semibold tracking-tight text-ink">角色档案</h2>
               <span className="font-mono text-[10px] text-ink-4">{shown.length}</span>
-              <span className="hidden text-[10px] text-ink-4 sm:inline">项目内剧本共用</span>
+              <span className="hidden text-[10px] text-ink-4 sm:inline">项目内剧本共用 · 按台词数排序</span>
             </>
           )}
         </div>
@@ -267,6 +362,11 @@ export function ProjectCharacters({
                       <div className="mt-0.5 truncate text-[10px] text-ink-4">
                         {identities[0]?.role || '未标注身份'}
                       </div>
+                      {stats[character.name] ? (
+                        <div className="mt-0.5 font-mono text-[9px] text-ink-4">
+                          {stats[character.name].lines} 句 · {stats[character.name].scenes} 场
+                        </div>
+                      ) : null}
                     </div>
                   )}
                   {editing ? (

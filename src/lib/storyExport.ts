@@ -130,7 +130,9 @@ export async function buildProjectStory(
 }
 
 export async function exportProjectStory(project: ProjectNode): Promise<void> {
-  const characters = await fetchProjectCharacters(project.id).catch(() => []);
+  const characters = await fetchProjectCharacters(project.id)
+    .then((data) => data.characters)
+    .catch(() => []);
   const markdown = await buildProjectStory(project, characters);
   const safe = (project.name || '项目').replace(/[\\/:*?"<>|]/g, '_');
   const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });

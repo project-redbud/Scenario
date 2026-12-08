@@ -93,9 +93,9 @@ export function ProjectExportDialog({
         );
         setPhase('packing');
         // 角色档案属于项目：包里只存一份，剧本内不再重复
-        const projectCharacters = await fetchProjectCharacters(projectId).catch(
-          () => scripts[0]?.characters || [],
-        );
+        const projectCharacters = await fetchProjectCharacters(projectId)
+          .then((data) => data.characters)
+          .catch(() => scripts[0]?.characters || []);
         const bundle = {
           format: 'scenario-project',
           version: 1,
