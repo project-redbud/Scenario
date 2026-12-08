@@ -547,6 +547,14 @@ export async function fetchProjectCharacters(
   return { characters: data.characters || [], stats: data.stats || {} };
 }
 
+export async function resetProjectCharacterStats(projectId: string): Promise<void> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/characters`,
+    { method: 'DELETE' },
+  );
+  await parseJson<{ ok: boolean }>(response);
+}
+
 export async function saveProjectCharacters(
   projectId: string,
   characters: Character[],

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { ArrowUpRight, Download, PencilLine, Plus, Trash2, Upload, Users } from 'lucide-react';
+import { ArrowUpRight, Download, PencilLine, Plus, RefreshCw, Trash2, Upload, Users } from 'lucide-react';
 import { CHARACTER_COLORS } from '../../shared/parser.js';
 import {
   fetchProjectCharacters,
+  resetProjectCharacterStats,
   saveProjectCharacters,
   type CharacterStat,
 } from '../lib/api';
@@ -148,6 +149,7 @@ export function ProjectCharacters({
   const [draft, setDraft] = useState<Character[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [statsBusy, setStatsBusy] = useState(false);
   const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
   const load = useCallback(async () => {
@@ -244,6 +246,19 @@ export function ProjectCharacters({
     setPending(null);
   };
 
+  const refreshStats = async () => {
+    setStatsBusy(true);
+    try {
+      await resetProjectCharacterStats(projectId);
+      await load();
+      toast('统计已重算');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '重算失败', 'error');
+    } finally {
+      setStatsBusy(false);
+    }
+  };
+
   const list = characters || [];
   const rawShown = editing ? draft || [] : list;
   // 按全项目台词数从多到少排序（同数按名字）
@@ -259,7 +274,7 @@ export function ProjectCharacters({
         <div className="flex items-baseline gap-2">
           {isPage ? (
             <span className="text-[11px] text-ink-4">
-              {shown.length} 位角色 · 项目内剧本共用
+              {shown.length} 位角色 · 项目内剧本共用 · 按台词数排序
             </span>
           ) : (
             <>
@@ -279,6 +294,16 @@ export function ProjectCharacters({
             onChange={(event) => void pickFile(event)}
             aria-label="导入项目角色档案"
           />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void refreshStats()}
+            disabled={statsBusy || characters === null}
+            title="重新读取全部剧本，重算台词数与出场场次"
+          >
+            <RefreshCw size={12} className={statsBusy ? 'animate-spin' : undefined} />
+            重算统计
+          </Button>
           <Button
             size="sm"
             variant="ghost"

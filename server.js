@@ -751,6 +751,20 @@ function absorbReferencedCharacters(sourceProject, targetProject, script) {
   return true;
 }
 
+/* ---------------- 角色统计缓存：按剧本 updatedAt + 角色名做指纹，自动失效 ---------------- */
+const charStatsCache = new Map();
+const CHAR_STATS_CACHE_MAX = 50;
+
+function charStatsFingerprint(project) {
+  const scripts = (project.scripts || [])
+    .map((script) => `${script.id}:${script.updatedAt || ''}`)
+    .join('|');
+  const characters = (project.characters || [])
+    .map((character) => `${character.id}:${character.name}`)
+    .join(',');
+  return `${scripts}#${characters}`;
+}
+
 /**
  * 写入项目角色档案，并把改名级联到项目内剧本的 cast / 说话人。
  * skipScriptId：保存剧本时跳过正在写入的那一部，避免重复写盘。
@@ -1799,6 +1813,12 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') {
         const characters = ref.project.characters || [];
         if (url.searchParams.get('stats') === '1') {
+          const fingerprint = charStatsFingerprint(ref.project);
+          const cached = charStatsCache.get(projectId);
+          if (cached && cached.fingerprint === fingerprint) {
+            sendJson(res, 200, { characters, stats: cached.stats, cached: true });
+            return;
+          }
           // 统计全项目：每个角色的台词句数与出场场次
           const stats = {};
           for (const character of characters) {
@@ -1828,10 +1848,20 @@ const server = http.createServer(async (req, res) => {
               for (const name of seen) stats[name].scenes += 1;
             }
           }
-          sendJson(res, 200, { characters, stats });
+          charStatsCache.set(projectId, { fingerprint, stats });
+          if (charStatsCache.size > CHAR_STATS_CACHE_MAX) {
+            const oldest = charStatsCache.keys().next().value;
+            charStatsCache.delete(oldest);
+          }
+          sendJson(res, 200, { characters, stats, cached: false });
           return;
         }
         sendJson(res, 200, { characters });
+        return;
+      }
+      if (req.method === 'DELETE') {
+        charStatsCache.delete(projectId);
+        sendJson(res, 200, { ok: true });
         return;
       }
       if (req.method === 'PUT') {
