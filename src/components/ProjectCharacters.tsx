@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { CHARACTER_COLORS } from '../../shared/parser.js';
 import {
+  fetchLore,
   fetchProjectCharacters,
   resetProjectCharacterStats,
   saveProjectCharacters,
@@ -25,6 +26,7 @@ import type { Character, Identity } from '../types';
 import { cn, identitiesOf, tint, uid } from '../lib/utils';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MatrixDialog } from './MatrixDialog';
+import { normalizeWikiTitle } from './WikiText';
 import { Avatar, Button, EmptyHint, IconButton, Modal, ModalHeader, useToast } from './ui';
 
 function downloadProjectCharacters(title: string, characters: Character[]) {
@@ -166,6 +168,7 @@ export function ProjectCharacters({
   const [filter, setFilter] = useState('');
   const [onlyVoiced, setOnlyVoiced] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
+  const [loreIds, setLoreIds] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
   const load = useCallback(async () => {
@@ -182,6 +185,21 @@ export function ProjectCharacters({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchLore()
+      .then((data) => {
+        if (!alive) return;
+        const map: Record<string, string> = {};
+        for (const entry of data.entries || []) map[normalizeWikiTitle(entry.title)] = entry.id;
+        setLoreIds(map);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const startEdit = () => {
     setDraft(JSON.parse(JSON.stringify(characters || [])));
@@ -653,6 +671,16 @@ export function ProjectCharacters({
                 </span>
               ))}
             </div>
+          ) : null}
+          {detail && loreIds[normalizeWikiTitle(detail.name)] ? (
+            <a
+              href={href.lore(loreIds[normalizeWikiTitle(detail.name)])}
+              onClick={() => setDetail(null)}
+              className="mt-3 inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+            >
+              在设定集里查看「{detail.name}」
+              <ArrowUpRight size={11} />
+            </a>
           ) : null}
           <p className="mt-3 whitespace-pre-wrap text-[12.5px] leading-[1.9] text-ink-2">
             {detail?.desc || '（没有简介）'}

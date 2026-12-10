@@ -62,6 +62,23 @@ sudo systemctl daemon-reload && sudo systemctl enable --now scenario-studio
 journalctl -u scenario-studio -n 100 --no-pager
 ```
 
+### 定时异地备份（建议）
+
+仓库里带 `deploy/backup.sh`：把 `data/` 打成 tar.gz，按天数保留，可选 rclone 同步到对象存储。
+
+```bash
+# 每天 04:10 备份，保留 14 天
+crontab -e
+10 4 * * * /www/wwwroot/scenario/deploy/backup.sh
+
+# 变量（可写在 crontab 行首或系统环境）
+SCENARIO_BACKUP_DIR=/www/backup/scenario
+SCENARIO_BACKUP_KEEP_DAYS=14
+SCENARIO_RCLONE_REMOTE=oss:milimoe-backup/scenario   # 可选
+```
+
+产物：`scenario-YYYYMMDD-HHMMSS.tar.gz` + `backup.log`（只留最近 2000 行）。失败时脚本返回非 0，方便宝塔计划任务告警。
+
 ### 留一份健康时间线（建议）
 
 崩溃时手忙脚乱，事后又没有数据，是最难查的。仓库里带了一个每分钟记一次快照的脚本：
