@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { Archive, ArrowUpRight, BookOpen, ChevronDown, ChevronUp, Download, FilePlus2, Settings2 } from 'lucide-react';
+import {
+  Archive,
+  ArrowUpRight,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FilePlus2,
+  Settings2,
+  Table2,
+} from 'lucide-react';
 import { href } from '../lib/hooks';
 import { useWorkspace } from '../lib/workspace';
 import type { ProjectNode, SiteNode } from '../types';
@@ -15,6 +25,7 @@ export function ProjectView({
   onEdit,
   onArchive,
   onExport,
+  onExportTables,
 }: {
   project: ProjectNode;
   site: SiteNode;
@@ -22,6 +33,7 @@ export function ProjectView({
   onEdit: () => void;
   onArchive: () => void;
   onExport: () => void;
+  onExportTables: () => void;
 }) {
   const { moveScript } = useWorkspace();
   const toast = useToast();
@@ -93,6 +105,14 @@ export function ProjectView({
           <IconButton onClick={onArchive} title="移到归档" aria-label="归档项目">
             <Archive size={15} />
           </IconButton>
+          <Button
+            variant="outline"
+            onClick={onExportTables}
+            title="导出配音表 / 分镜表（CSV）"
+          >
+            <Table2 size={13} />
+            <span className="hidden sm:inline">导出表</span>
+          </Button>
           <Button
             variant="outline"
             onClick={() => void exportStory()}

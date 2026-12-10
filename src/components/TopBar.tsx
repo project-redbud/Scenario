@@ -25,6 +25,7 @@ import {
   Search,
   Settings2,
   Sun,
+  Table2,
   Type,
   Undo2,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ interface Props {
   onSearch: () => void;
   onImport: () => void;
   onOpenExport: () => void;
+  onOpenExportTables?: () => void;
   onOpenHistory?: () => void;
   onArchiveScript?: () => void;
   onAddScene?: () => void;
@@ -81,6 +83,7 @@ export function TopBar({
   onSearch,
   onImport,
   onOpenExport,
+  onOpenExportTables,
   onOpenHistory,
   onArchiveScript,
   onAddScene,
@@ -413,6 +416,17 @@ export function TopBar({
                     >
                       导出剧本文本…
                     </MenuItem>
+                    {onOpenExportTables ? (
+                      <MenuItem
+                        icon={<Table2 size={13} />}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenExportTables();
+                        }}
+                      >
+                        导出表格（配音 / 分镜）…
+                      </MenuItem>
+                    ) : null}
                     {onPrint ? (
                       <MenuItem
                         icon={<Printer size={13} />}

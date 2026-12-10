@@ -21,6 +21,7 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { CreateDialog } from './components/CreateDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { HistoryDialog } from './components/HistoryDialog';
+import { ExportTablesDialog, type TablesScope } from './components/ExportTablesDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { AddSceneDialog } from './components/AddSceneDialog';
 import { LoginScreen } from './components/Login';
@@ -265,6 +266,7 @@ function Shell({
   const [exportProjectOpen, setExportProjectOpen] = useState(false);
   const [importProjectOpen, setImportProjectOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
+  const [tablesScope, setTablesScope] = useState<TablesScope | null>(null);
   const [archiving, setArchiving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -519,6 +521,7 @@ function Shell({
         onSearch={() => setSearchOpen(true)}
         onImport={() => setImportOpen(true)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenExportTables={() => setTablesScope({ kind: 'script' })}
         onOpenHistory={() => setHistoryOpen(true)}
         onArchiveScript={scriptId ? askArchiveScript : undefined}
         onPrint={scriptId ? () => navigate(href.print(scriptId)) : undefined}
@@ -577,6 +580,9 @@ function Shell({
                   onEdit={() => setProjectDialog({ open: true, project: projectNode })}
                   onArchive={askArchiveProject}
                   onExport={() => setExportProjectOpen(true)}
+                  onExportTables={() =>
+                    setTablesScope({ kind: 'project', projectId: projectNode.id })
+                  }
                 />
               )
             ) : (
@@ -637,6 +643,11 @@ function Shell({
         onClose={() => setAddSceneOpen(false)}
       />
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+      <ExportTablesDialog
+        open={Boolean(tablesScope)}
+        scope={tablesScope}
+        onClose={() => setTablesScope(null)}
+      />
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} />
 
       {scriptId && createProjectId ? (
