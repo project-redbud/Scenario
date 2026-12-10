@@ -13,7 +13,7 @@ import { mergeCharacters, parseCharacterFile, type MergeSummary } from '../lib/c
 import type { Character, Identity } from '../types';
 import { cn, identitiesOf, tint, uid } from '../lib/utils';
 import { ConfirmDialog } from './ConfirmDialog';
-import { Avatar, Button, EmptyHint, IconButton, useToast } from './ui';
+import { Avatar, Button, EmptyHint, IconButton, Modal, ModalHeader, useToast } from './ui';
 
 function downloadProjectCharacters(title: string, characters: Character[]) {
   const safe = (title || '项目').replace(/[\\/:*?"<>|]/g, '_');
@@ -150,6 +150,7 @@ export function ProjectCharacters({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statsBusy, setStatsBusy] = useState(false);
+  const [detail, setDetail] = useState<Character | null>(null);
   const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
   const load = useCallback(async () => {
@@ -370,6 +371,11 @@ export function ProjectCharacters({
                   className="absolute inset-x-0 top-0 h-[2px]"
                   style={{ background: tint(character.color, 0.75) }}
                 />
+                {!editing && stats[character.name] ? (
+                  <span className="absolute right-3 top-2.5 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[11.5px] leading-none text-ink-3">
+                    {stats[character.name].lines} 句 · {stats[character.name].scenes} 场
+                  </span>
+                ) : null}
                 <div className="flex items-start gap-2.5">
                   <Avatar name={character.name} color={character.color} size={30} />
                   {editing ? (
@@ -380,18 +386,13 @@ export function ProjectCharacters({
                       aria-label="角色名"
                     />
                   ) : (
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 pr-16">
                       <div className="truncate text-[13px] font-medium text-ink">
                         {character.name}
                       </div>
                       <div className="mt-0.5 truncate text-[10px] text-ink-4">
                         {identities[0]?.role || '未标注身份'}
                       </div>
-                      {stats[character.name] ? (
-                        <div className="mt-0.5 font-mono text-[9px] text-ink-4">
-                          {stats[character.name].lines} 句 · {stats[character.name].scenes} 场
-                        </div>
-                      ) : null}
                     </div>
                   )}
                   {editing ? (
@@ -498,9 +499,22 @@ export function ProjectCharacters({
                     </button>
                   </div>
                 ) : character.desc ? (
-                  <p className="line-clamp-2 text-[10.5px] leading-[1.7] text-ink-4">
-                    {character.desc}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDetail(character)}
+                    className="group/desc -mx-1 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-ink/5"
+                    title="查看完整描述"
+                  >
+                    <p className="line-clamp-2 text-[10.5px] leading-[1.7] text-ink-4">
+                      {character.desc}
+                    </p>
+                    {character.desc.length > 48 ? (
+                      <span className="mt-1 inline-flex items-center gap-0.5 text-[9.5px] text-ink-4 transition-colors group-hover/desc:text-accent">
+                        阅读全文
+                        <ArrowUpRight size={9} />
+                      </span>
+                    ) : null}
+                  </button>
                 ) : null}
 
                 {editing ? (
@@ -517,6 +531,43 @@ export function ProjectCharacters({
           })}
         </div>
       )}
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        width="max-w-[560px]"
+        label="角色详情"
+      >
+        <ModalHeader
+          title={detail?.name || ''}
+          desc={detail ? identitiesOf(detail)[0]?.role || '未标注身份' : undefined}
+          onClose={() => setDetail(null)}
+        />
+        <div className="px-5 py-4">
+          {detail && stats[detail.name] ? (
+            <div className="font-mono text-[10px] tracking-[0.1em] text-ink-4">
+              {stats[detail.name].lines} 句 · {stats[detail.name].scenes} 场
+            </div>
+          ) : null}
+          {detail?.identities.length ? (
+            <div className="mt-3 flex flex-wrap gap-1">
+              {detail.identities.map((identity) => (
+                <span
+                  key={identity.id}
+                  className="rounded-full border border-line px-1.5 py-[1px] text-[9.5px] text-ink-4"
+                  title={identity.note || undefined}
+                >
+                  {identity.name}
+                  {identity.role ? ` · ${identity.role}` : ''}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <p className="mt-3 whitespace-pre-wrap text-[12.5px] leading-[1.9] text-ink-2">
+            {detail?.desc || '（没有简介）'}
+          </p>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(pending)}

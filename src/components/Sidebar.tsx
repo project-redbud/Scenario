@@ -188,6 +188,17 @@ export function SidebarInner({
               >
                 剧本总览
               </NavItem>
+              {scriptRef ? (
+                <NavItem
+                  href={href.projectCharacters(scriptRef.project.id)}
+                  active={false}
+                  icon={<Users size={14} />}
+                  badge={scriptRef.project.characters?.length ?? 0}
+                  onNavigate={onNavigate}
+                >
+                  角色档案
+                </NavItem>
+              ) : null}
             </div>
 
             <div className="mt-6 flex items-center justify-between px-2 pb-2">
