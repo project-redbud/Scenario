@@ -316,11 +316,32 @@ export interface LibrarySearchHit {
   color: string;
 }
 
+export interface LibrarySearchCharacterHit {
+  project: { id: string; name: string };
+  site: { id: string; name: string };
+  character: { id: string; name: string; color: string; role: string; desc: string };
+  snippet: string;
+}
+
+export interface LibrarySearchLoreHit {
+  id: string;
+  title: string;
+  snippet: string;
+}
+
 export interface LibrarySearchResult {
   hits: LibrarySearchHit[];
+  characters?: LibrarySearchCharacterHit[];
+  lore?: LibrarySearchLoreHit[];
   total: number;
   scanned: number;
   truncated: boolean;
+  took?: number;
+}
+
+export async function reindexSearch(): Promise<{ documents: number; ms: number }> {
+  const response = await fetch('/api/search/reindex', { method: 'POST' });
+  return parseJson<{ documents: number; ms: number }>(response);
 }
 
 export async function searchLibrary(query: string): Promise<LibrarySearchResult> {

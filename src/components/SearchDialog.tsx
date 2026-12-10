@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { CornerDownLeft, Layers, Loader2, Search } from 'lucide-react';
-import { searchLibrary, type LibrarySearchHit } from '../lib/api';
+import {
+  reindexSearch,
+  searchLibrary,
+  type LibrarySearchCharacterHit,
+  type LibrarySearchHit,
+  type LibrarySearchLoreHit,
+} from '../lib/api';
 import { useStore } from '../lib/store';
 import type { LineType, ScriptLine } from '../types';
 import { href, navigate } from '../lib/hooks';
@@ -14,7 +20,7 @@ import {
   takePendingLine,
   truncate,
 } from '../lib/utils';
-import { Modal } from './ui';
+import { Avatar, Modal, useToast } from './ui';
 
 type Scope = 'current' | 'all';
 
@@ -83,14 +89,18 @@ function fromRemote(hit: LibrarySearchHit): Hit {
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { script, scriptId, spoilerGuard } = useStore();
+  const toast = useToast();
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const [scope, setScope] = useState<Scope>('current');
   const [remote, setRemote] = useState<Hit[]>([]);
+  const [remoteCharacters, setRemoteCharacters] = useState<LibrarySearchCharacterHit[]>([]);
+  const [remoteLore, setRemoteLore] = useState<LibrarySearchLoreHit[]>([]);
   const [remoteTotal, setRemoteTotal] = useState(0);
   const [remoteScanned, setRemoteScanned] = useState(0);
   const [loading, setLoading] = useState(false);
   const [remoteError, setRemoteError] = useState('');
+  const [rebuilding, setRebuilding] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef(0);
 
@@ -140,6 +150,8 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     const q = query.trim();
     if (!q) {
       setRemote([]);
+      setRemoteCharacters([]);
+      setRemoteLore([]);
       setRemoteTotal(0);
       setRemoteScanned(0);
       setLoading(false);
@@ -154,11 +166,15 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
         const data = await searchLibrary(q);
         if (token !== requestRef.current) return;
         setRemote(data.hits.map(fromRemote));
+        setRemoteCharacters(data.characters || []);
+        setRemoteLore(data.lore || []);
         setRemoteTotal(data.total);
         setRemoteScanned(data.scanned);
       } catch (error) {
         if (token !== requestRef.current) return;
         setRemote([]);
+        setRemoteCharacters([]);
+        setRemoteLore([]);
         setRemoteTotal(0);
         setRemoteError(error instanceof Error ? error.message : '搜索失败');
       } finally {
@@ -354,8 +370,109 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
         )}
       </div>
 
+      {allScope && query.trim() && (remoteCharacters.length > 0 || remoteLore.length > 0) ? (
+        <div className="space-y-2 border-t border-line px-3 py-2.5">
+          {remoteCharacters.length ? (
+            <div>
+              <div className="px-1 font-mono text-[9px] tracking-[0.18em] text-ink-4">
+                角色档案 · {remoteCharacters.length}
+              </div>
+              <div className="mt-1 space-y-0.5">
+                {remoteCharacters.map((item) => (
+                  <button
+                    key={`${item.project.id}-${item.character.id}`}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate(href.projectCharacters(item.project.id));
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink/5"
+                  >
+                    <Avatar
+                      name={item.character.name}
+                      color={item.character.color || '#7d7668'}
+                      size={22}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-baseline gap-1.5 text-[12px] font-medium text-ink-2">
+                        {item.character.name}
+                        <span className="text-[9.5px] font-normal text-ink-4">
+                          {item.project.name}
+                          {item.character.role ? ` · ${item.character.role}` : ''}
+                        </span>
+                      </span>
+                      {item.snippet ? (
+                        <span className="mt-0.5 block truncate text-[10.5px] text-ink-4">
+                          <Highlight text={item.snippet} query={query} />
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {remoteLore.length ? (
+            <div>
+              <div className="px-1 font-mono text-[9px] tracking-[0.18em] text-ink-4">
+                设定集 · {remoteLore.length}
+              </div>
+              <div className="mt-1 space-y-0.5">
+                {remoteLore.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      navigate(href.lore(item.id));
+                    }}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-ink/5"
+                  >
+                    <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-surface-2 text-[9px] text-ink-4">
+                      词
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[12px] font-medium text-ink-2">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10.5px] text-ink-4">
+                        <Highlight text={item.snippet} query={query} />
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between border-t border-line px-4 py-2 font-mono text-[9px] text-ink-4">
-        <span>↑↓ 选择 · ↵ 跳转 · 点右上角切换搜索范围</span>
+        <span className="flex items-center gap-2">
+          {allScope ? (
+            <button
+              type="button"
+              disabled={rebuilding}
+              onClick={async () => {
+                setRebuilding(true);
+                try {
+                  const result = await reindexSearch();
+                  toast(`索引已重建：${result.documents} 条 / ${result.ms}ms`);
+                  setQuery((value) => value);
+                } catch (error) {
+                  toast(error instanceof Error ? error.message : '重建失败', 'error');
+                } finally {
+                  setRebuilding(false);
+                }
+              }}
+              className="rounded border border-line px-1.5 py-0.5 transition-colors hover:border-line-strong hover:text-ink disabled:opacity-50"
+            >
+              {rebuilding ? '重建中…' : '重建索引'}
+            </button>
+          ) : null}
+          <span>↑↓ 选择 · ↵ 跳转 · 点右上角切换搜索范围</span>
+        </span>
         <span>
           {query.trim()
             ? allScope

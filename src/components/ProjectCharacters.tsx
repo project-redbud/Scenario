@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { ArrowUpRight, Download, PencilLine, Plus, RefreshCw, Trash2, Upload, Users } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Download,
+  PencilLine,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
 import { CHARACTER_COLORS } from '../../shared/parser.js';
 import {
   fetchProjectCharacters,
@@ -151,6 +161,8 @@ export function ProjectCharacters({
   const [busy, setBusy] = useState(false);
   const [statsBusy, setStatsBusy] = useState(false);
   const [detail, setDetail] = useState<Character | null>(null);
+  const [filter, setFilter] = useState('');
+  const [onlyVoiced, setOnlyVoiced] = useState(false);
   const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
   const load = useCallback(async () => {
@@ -263,7 +275,23 @@ export function ProjectCharacters({
   const list = characters || [];
   const rawShown = editing ? draft || [] : list;
   // 按全项目台词数从多到少排序（同数按名字）
-  const shown = [...rawShown].sort((a, b) => {
+  const keyword = filter.trim().toLowerCase();
+  const filteredShown = rawShown.filter((character) => {
+    if (onlyVoiced && (stats[character.name]?.lines || 0) === 0) return false;
+    if (!keyword) return true;
+    return [
+      character.name,
+      character.desc,
+      ...(character.identities || []).map(
+        (identity) => `${identity.name} ${identity.role} ${identity.note}`,
+      ),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(keyword);
+  });
+
+  const shown = [...filteredShown].sort((a, b) => {
     const delta = (stats[b.name]?.lines || 0) - (stats[a.name]?.lines || 0);
     return delta !== 0 ? delta : a.name.localeCompare(b.name, 'zh');
   });
@@ -347,11 +375,56 @@ export function ProjectCharacters({
         </div>
       </div>
 
+      {characters && characters.length > 3 ? (
+        <div className="mt-3 flex items-center gap-2">
+          <div className="relative w-full max-w-[320px]">
+            <Search
+              size={12}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-4"
+            />
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="搜索角色 / 身份 / 简介"
+              aria-label="搜索角色档案"
+              className="field !py-1.5 !pl-7 !text-[11.5px]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnlyVoiced((value) => !value)}
+            className={`rounded-full border px-2 py-0.5 text-[10px] transition-colors ${
+              onlyVoiced
+                ? 'border-accent/40 bg-accent-soft text-accent'
+                : 'border-line text-ink-4 hover:text-ink'
+            }`}
+          >
+            只看有台词
+          </button>
+          {keyword ? (
+            <button
+              type="button"
+              onClick={() => setFilter('')}
+              className="text-[10px] text-ink-4 transition-colors hover:text-ink"
+            >
+              清除
+            </button>
+          ) : null}
+          {keyword ? (
+            <span className="font-mono text-[9.5px] text-ink-4">
+              {filteredShown.length} / {rawShown.length}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {characters === null ? (
         <p className="py-6 text-[11px] text-ink-4">读取中…</p>
       ) : shown.length === 0 ? (
         <div className="mt-4">
-          <EmptyHint>还没有角色。添加角色后，项目内所有剧本都能选到这个名字。</EmptyHint>
+          <EmptyHint>
+            {keyword ? '没有匹配的角色，换个词试试。' : '还没有角色。添加角色后，项目内所有剧本都能选到这个名字。'}
+          </EmptyHint>
         </div>
       ) : (
         <div

@@ -1053,6 +1053,12 @@ try {
 } catch (error) {
   console.error('[scenario] 角色档案迁移失败', error);
 }
+try {
+  await syncSearchIndex(false);
+  console.log(`[scenario] 搜索索引 ${searchDocs.size} 条 / ${searchPostings.size} 词条`);
+} catch (error) {
+  console.error('[scenario] 搜索索引构建失败', error);
+}
 
 const server = http.createServer(async (req, res) => {
   const startedAt = Date.now();
@@ -1484,68 +1490,424 @@ const server = http.createServer(async (req, res) => {
     }
 
     // 全库搜索：只扫未归档的剧本；命中行附带站点 / 项目 / 剧本上下文
-    if (pathname === '/api/search' && req.method === 'GET') {
-      const url = new URL(req.url || '/', 'http://localhost');
-      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
-      const LIMIT = 80;
-      const hits = [];
-      let total = 0;
-      let scanned = 0;
-      if (q) {
-        const tree = activeTree(await getLibrary());
-        for (const site of tree.sites) {
-          for (const project of site.projects) {
-            for (const entry of project.scripts) {
-              let script;
-              try {
-                script = await readScriptFile(entry.id);
-              } catch {
-                continue;
-              }
-              scanned += 1;
-              const colors = new Map(
-                (script.characters || []).map((character) => [character.name, character.color]),
-              );
-              for (const [si, scene] of (script.scenes || []).entries()) {
-                for (const [bi, beat] of (scene.beats || []).entries()) {
-                  for (const line of beat.lines || []) {
-                    const haystack = [
-                      line.speaker,
-                      line.display,
-                      line.cue,
-                      line.text,
-                      scene.title,
-                      beat.title,
-                    ]
-                      .join(' ')
-                      .toLowerCase();
-                    if (!haystack.includes(q)) continue;
-                    total += 1;
-                    if (hits.length >= LIMIT) continue;
-                    hits.push({
-                      script: { id: entry.id, title: entry.title },
-                      site: { id: site.id, name: site.name },
-                      project: { id: project.id, name: project.name },
-                      scene: { id: scene.id, title: scene.title, index: si },
-                      beat: { id: beat.id, title: beat.title, index: bi },
-                      line: {
-                        id: line.id,
-                        type: line.type,
-                        speaker: line.speaker || '',
-                        display: line.display || '',
-                        cue: line.cue || '',
-                        text: line.text || '',
-                      },
-                      color: colors.get(line.speaker) || '',
-                    });
-                  }
-                }
-              }
-            }
-          }
+
+/* ---------------- 搜索索引：中文 2-gram + 英文词，懒同步 ---------------- */
+const searchDocs = new Map();
+const searchPostings = new Map();
+const searchByScript = new Map();
+const searchByProject = new Map();
+const indexedScriptStamps = new Map();
+const indexedProjectSigs = new Map();
+let indexedLoreStamp = '';
+let searchBuildMs = 0;
+let searchBuiltAt = 0;
+
+function tokenizeSearch(text) {
+  const raw = String(text || '').toLowerCase();
+  const tokens = new Set();
+  for (const word of raw.match(/[a-z0-9_]+/g) || []) tokens.add(word);
+  for (const run of raw.match(/[\u3400-\u9fff]+/g) || []) {
+    if (run.length === 1) tokens.add(run);
+    for (let index = 0; index < run.length - 1; index += 1) {
+      tokens.add(run.slice(index, index + 2));
+    }
+  }
+  return tokens;
+}
+
+function removeSearchDoc(docId) {
+  const doc = searchDocs.get(docId);
+  if (!doc) return;
+  for (const token of doc.tokens) {
+    const set = searchPostings.get(token);
+    if (!set) continue;
+    set.delete(docId);
+    if (!set.size) searchPostings.delete(token);
+  }
+  searchDocs.delete(docId);
+  if (doc.scriptId) {
+    const set = searchByScript.get(doc.scriptId);
+    if (set) {
+      set.delete(docId);
+      if (!set.size) searchByScript.delete(doc.scriptId);
+    }
+  }
+  if (doc.kind === 'character' && doc.projectId) {
+    const set = searchByProject.get(doc.projectId);
+    if (set) {
+      set.delete(docId);
+      if (!set.size) searchByProject.delete(doc.projectId);
+    }
+  }
+}
+
+function addSearchDoc(doc) {
+  doc.tokens = tokenizeSearch(doc.haystack);
+  if (!doc.tokens.size) return;
+  searchDocs.set(doc.id, doc);
+  for (const token of doc.tokens) {
+    let set = searchPostings.get(token);
+    if (!set) {
+      set = new Set();
+      searchPostings.set(token, set);
+    }
+    set.add(doc.id);
+  }
+  if (doc.scriptId) {
+    let set = searchByScript.get(doc.scriptId);
+    if (!set) {
+      set = new Set();
+      searchByScript.set(doc.scriptId, set);
+    }
+    set.add(doc.id);
+  }
+  if (doc.kind === 'character' && doc.projectId) {
+    let set = searchByProject.get(doc.projectId);
+    if (!set) {
+      set = new Set();
+      searchByProject.set(doc.projectId, set);
+    }
+    set.add(doc.id);
+  }
+}
+
+function clearScriptDocs(scriptId) {
+  for (const docId of [...(searchByScript.get(scriptId) || [])]) removeSearchDoc(docId);
+}
+
+function clearProjectCharDocs(projectId) {
+  for (const docId of [...(searchByProject.get(projectId) || [])]) removeSearchDoc(docId);
+}
+
+async function indexScriptDocs(scriptId) {
+  clearScriptDocs(scriptId);
+  const library = await getLibrary();
+  const ref = findScript(library, scriptId);
+  if (!ref) return;
+  let script;
+  try {
+    script = await readScriptFile(scriptId);
+  } catch {
+    return;
+  }
+  (script.scenes || []).forEach((scene, sceneIndex) => {
+    (scene.beats || []).forEach((beat, beatIndex) => {
+      (beat.lines || []).forEach((line, lineIndex) => {
+        const haystack = [
+          line.speaker,
+          line.display,
+          line.cue,
+          line.text,
+          scene.title,
+          scene.location,
+          beat.title,
+          script.meta?.title,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        if (!haystack.trim()) return;
+        addSearchDoc({
+          id: `line:${scriptId}:${line.id}`,
+          kind: 'line',
+          scriptId,
+          projectId: ref.project.id,
+          siteId: ref.site.id,
+          sceneId: scene.id,
+          beatId: beat.id,
+          lineId: line.id,
+          sceneIndex,
+          beatIndex,
+          lineIndex,
+          sceneTitle: scene.title || '',
+          beatTitle: beat.title || '',
+          lineType: line.type,
+          speaker: line.speaker || '',
+          display: line.display || '',
+          cue: line.cue || '',
+          text: line.text || '',
+          haystack,
+        });
+      });
+    });
+  });
+}
+
+function indexProjectCharacters(project) {
+  clearProjectCharDocs(project.id);
+  for (const character of project.characters || []) {
+    const identities = (character.identities || [])
+      .map((identity) => `${identity.name || ''}${identity.role ? ` ${identity.role}` : ''}`)
+      .join(' ');
+    const haystack = [character.name, character.desc, identities].filter(Boolean).join(' ');
+    if (!haystack.trim()) continue;
+    addSearchDoc({
+      id: `char:${project.id}:${character.id}`,
+      kind: 'character',
+      projectId: project.id,
+      siteId: '',
+      characterId: character.id,
+      name: character.name,
+      color: character.color,
+      role: (character.identities || [])[0]?.role || '',
+      desc: character.desc || '',
+      haystack,
+    });
+  }
+}
+
+function indexLore(lore) {
+  for (const doc of [...searchDocs.values()]) {
+    if (doc.kind === 'lore') removeSearchDoc(doc.id);
+  }
+  for (const entry of lore.entries || []) {
+    const haystack = [entry.title, entry.body].filter(Boolean).join(' ');
+    if (!haystack.trim()) continue;
+    addSearchDoc({
+      id: `lore:${entry.id}`,
+      kind: 'lore',
+      entryId: entry.id,
+      title: entry.title,
+      haystack,
+      plain: plainWiki(haystack),
+    });
+  }
+}
+
+/** 懒同步：只重建 updatedAt 变化的剧本 / 角色签名变化的项目 / 变化的设定集 */
+async function syncSearchIndex(auto = true) {
+  const started = Date.now();
+  const library = await getLibrary();
+  const tree = activeTree(library);
+  const seenScripts = new Set();
+  const seenProjects = new Set();
+
+  for (const site of tree.sites) {
+    for (const project of site.projects) {
+      seenProjects.add(project.id);
+      const sig = `${project.updatedAt}|${(project.characters || [])
+        .map((character) => `${character.id}:${character.name}`)
+        .join(',')}`;
+      if (indexedProjectSigs.get(project.id) !== sig) {
+        indexProjectCharacters(project);
+        indexedProjectSigs.set(project.id, sig);
+      }
+      for (const entry of project.scripts || []) {
+        seenScripts.add(entry.id);
+        if (indexedScriptStamps.get(entry.id) !== entry.updatedAt) {
+          await indexScriptDocs(entry.id);
+          indexedScriptStamps.set(entry.id, entry.updatedAt);
         }
       }
-      sendJson(res, 200, { hits, total, scanned, truncated: total > hits.length });
+    }
+  }
+
+  for (const scriptId of [...indexedScriptStamps.keys()]) {
+    if (seenScripts.has(scriptId)) continue;
+    clearScriptDocs(scriptId);
+    indexedScriptStamps.delete(scriptId);
+  }
+  for (const projectId of [...indexedProjectSigs.keys()]) {
+    if (seenProjects.has(projectId)) continue;
+    clearProjectCharDocs(projectId);
+    indexedProjectSigs.delete(projectId);
+  }
+
+  const lore = await getLore();
+  if (lore.updatedAt !== indexedLoreStamp) {
+    indexLore(lore);
+    indexedLoreStamp = lore.updatedAt || '';
+  }
+
+  searchBuildMs = Date.now() - started;
+  searchBuiltAt = Date.now();
+  return auto;
+}
+
+function plainWiki(text) {
+  return String(text || '')
+    .replace(/\{\{[^{}]*\}\}/g, ' ')
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/'{2,}/g, '')
+    .replace(/^=+\s*(.*?)\s*=+$/gm, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function snippetAround(text, needle, max = 80) {
+  const plain = String(text || '');
+  const index = plain.toLowerCase().indexOf(needle.toLowerCase());
+  if (index < 0) return plain.slice(0, max);
+  const start = Math.max(0, index - 24);
+  const end = Math.min(plain.length, start + max);
+  return `${start > 0 ? '…' : ''}${plain.slice(start, end)}${end < plain.length ? '…' : ''}`;
+}
+
+/** 查询：多词 AND；单字走前缀扫描 */
+function querySearchIndex(query, limit) {
+  const tokens = tokenizeSearch(query);
+  if (!tokens.size) return [];
+
+  let idSet = null;
+  const only = tokens.size === 1 ? [...tokens][0] : '';
+  if (only && only.length === 1) {
+    idSet = new Set();
+    for (const [token, set] of searchPostings) {
+      if (!token.startsWith(only)) continue;
+      for (const id of set) idSet.add(id);
+    }
+  } else {
+    for (const token of tokens) {
+      const set = searchPostings.get(token);
+      if (!set) return [];
+      idSet = idSet ? new Set([...idSet].filter((id) => set.has(id))) : new Set(set);
+      if (!idSet.size) return [];
+    }
+  }
+
+  const needle = query.toLowerCase();
+  const scored = [];
+  for (const id of idSet || []) {
+    const doc = searchDocs.get(id);
+    if (!doc) continue;
+    const score = tokens.size * 10 + (doc.haystack.includes(needle) ? 5 : 0);
+    scored.push({ doc, score });
+  }
+  const priority = { line: 0, character: 1, lore: 2 };
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (priority[a.doc.kind] ?? 3) - (priority[b.doc.kind] ?? 3) ||
+      a.doc.haystack.length - b.doc.haystack.length,
+  );
+  return scored.slice(0, limit);
+}
+
+    if (pathname === '/api/search' && req.method === 'GET') {
+      const url = new URL(req.url || '/', 'http://localhost');
+      const q = (url.searchParams.get('q') || '').trim();
+      const limit = Math.min(200, Number(url.searchParams.get('limit')) || 80);
+      if (!q) {
+        sendJson(res, 200, {
+          hits: [],
+          characters: [],
+          lore: [],
+          total: 0,
+          scanned: 0,
+          truncated: false,
+          took: 0,
+        });
+        return;
+      }
+      const startedAt = Date.now();
+      await syncSearchIndex();
+      const scored = querySearchIndex(q, limit * 2);
+      const library = await getLibrary();
+      const hits = [];
+      const characters = [];
+      const lore = [];
+      let total = 0;
+
+      for (const { doc } of scored) {
+        if (doc.kind === 'line') {
+          const ref = findScript(library, doc.scriptId);
+          if (!ref || isRefArchived(ref)) continue;
+          total += 1;
+          if (hits.length >= limit) continue;
+          hits.push({
+            script: { id: doc.scriptId, title: ref.script?.meta?.title || ref.entry?.title || '' },
+            site: { id: ref.site.id, name: ref.site.name },
+            project: { id: ref.project.id, name: ref.project.name },
+            scene: {
+              id: doc.sceneId,
+              title: doc.sceneTitle,
+              index: doc.sceneIndex,
+            },
+            beat: { id: doc.beatId, title: doc.beatTitle, index: doc.beatIndex },
+            line: {
+              id: doc.lineId,
+              type: doc.lineType,
+              speaker: doc.speaker,
+              display: doc.display,
+              cue: doc.cue,
+              text: doc.text,
+            },
+            color:
+              (ref.project.characters || []).find((item) => item.name === doc.speaker)?.color || '',
+          });
+          continue;
+        }
+
+        if (doc.kind === 'character') {
+          const ref = findProject(library, doc.projectId);
+          if (!ref || isRefArchived(ref)) continue;
+          const character = (ref.project.characters || []).find(
+            (item) => item.id === doc.characterId,
+          );
+          if (!character) continue;
+          total += 1;
+          if (characters.length >= limit) continue;
+          characters.push({
+            project: { id: ref.project.id, name: ref.project.name },
+            site: { id: ref.site.id, name: ref.site.name },
+            character: {
+              id: character.id,
+              name: character.name,
+              color: character.color,
+              role: (character.identities || [])[0]?.role || '',
+              desc: character.desc || '',
+            },
+            snippet: snippetAround(character.desc || character.name, q, 90),
+          });
+          continue;
+        }
+
+        if (doc.kind === 'lore') {
+          total += 1;
+          if (lore.length >= limit) continue;
+          lore.push({
+            id: doc.entryId,
+            title: doc.title,
+            snippet: snippetAround(doc.plain || doc.haystack, q, 90),
+          });
+        }
+      }
+
+      sendJson(res, 200, {
+        hits,
+        characters,
+        lore,
+        total,
+        scanned: searchDocs.size,
+        truncated: total > hits.length + characters.length + lore.length,
+        took: Date.now() - startedAt,
+      });
+      return;
+    }
+
+    if (pathname === '/api/search/stats' && req.method === 'GET') {
+      await syncSearchIndex();
+      sendJson(res, 200, {
+        documents: searchDocs.size,
+        tokens: searchPostings.size,
+        builtAt: searchBuiltAt,
+        buildMs: searchBuildMs,
+      });
+      return;
+    }
+
+    if (pathname === '/api/search/reindex' && req.method === 'POST') {
+      const startedAt = Date.now();
+      for (const docId of [...searchDocs.keys()]) removeSearchDoc(docId);
+      indexedScriptStamps.clear();
+      indexedProjectSigs.clear();
+      indexedLoreStamp = '';
+      await syncSearchIndex(false);
+      sendJson(res, 200, {
+        ok: true,
+        documents: searchDocs.size,
+        ms: Date.now() - startedAt,
+      });
       return;
     }
 
