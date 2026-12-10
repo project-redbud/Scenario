@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Download,
   Grid3X3,
+  Network,
   PencilLine,
   Plus,
   RefreshCw,
@@ -26,6 +27,7 @@ import type { Character, Identity } from '../types';
 import { cn, identitiesOf, tint, uid } from '../lib/utils';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MatrixDialog } from './MatrixDialog';
+import { RelationGraphDialog } from './RelationGraphDialog';
 import { normalizeWikiTitle } from './WikiText';
 import { Avatar, Button, EmptyHint, IconButton, Modal, ModalHeader, useToast } from './ui';
 
@@ -168,6 +170,7 @@ export function ProjectCharacters({
   const [filter, setFilter] = useState('');
   const [onlyVoiced, setOnlyVoiced] = useState(false);
   const [matrixOpen, setMatrixOpen] = useState(false);
+  const [graphOpen, setGraphOpen] = useState(false);
   const [loreIds, setLoreIds] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
@@ -344,6 +347,15 @@ export function ProjectCharacters({
             onChange={(event) => void pickFile(event)}
             aria-label="导入项目角色档案"
           />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setGraphOpen(true)}
+            title="角色关系图：实线确认、虚线候选"
+          >
+            <Network size={12} />
+            关系图
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -634,6 +646,12 @@ export function ProjectCharacters({
           })}
         </div>
       )}
+
+      <RelationGraphDialog
+        open={graphOpen}
+        onClose={() => setGraphOpen(false)}
+        projectId={projectId}
+      />
 
       <MatrixDialog
         open={matrixOpen}

@@ -112,7 +112,45 @@ export interface ScriptSummary {
   stats: ScriptStats;
 }
 
+export type RelationDirection = 'directed' | 'symmetric' | 'mutual';
+
+export interface RelationEvidence {
+  kind: 'scene' | 'line' | 'note';
+  scriptId: string;
+  sceneId: string;
+  lineId: string;
+  note: string;
+}
+
+export interface Relation {
+  id: string;
+  from: string;
+  to: string;
+  /** 关系类型 key，见 lib/relations.ts 的注册表 */
+  type: string;
+  direction: RelationDirection;
+  /** 亲疏 / 强度 0-100 */
+  strength: number;
+  /** 置信度 0-1 */
+  confidence: number;
+  evidence: RelationEvidence[];
+  note: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CooccurrencePair {
+  a: string;
+  b: string;
+  nameA: string;
+  nameB: string;
+  count: number;
+  scenes: Array<{ scriptId: string; scriptTitle: string; sceneId: string; sceneTitle: string }>;
+}
+
 export interface ProjectNode {
+  /** 项目级角色关系（有向、带类型、可重边） */
+  relations?: Relation[];
   /** 项目级角色档案（列表接口会带回来；详情用于预览） */
   characters?: Character[];
   id: string;

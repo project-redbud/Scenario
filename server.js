@@ -724,6 +724,66 @@ function normalizeProjectCharacters(list) {
   return (Array.isArray(list) ? list : []).slice(0, 500).map(normalizeCharacter);
 }
 
+const RELATION_DIRECTIONS = ['directed', 'symmetric', 'mutual'];
+const EVIDENCE_KINDS = ['scene', 'line', 'note'];
+
+/** 项目角色关系：有向、带类型、可重边；强度 0-100，置信度 0-1，证据指向场次/行 */
+function normalizeRelation(input, previous = null) {
+  const from = asText(input?.from, 64);
+  const to = asText(input?.to, 64);
+  if (!from || !to || from === to) return null;
+  const direction = RELATION_DIRECTIONS.includes(input?.direction)
+    ? input.direction
+    : 'directed';
+  const strengthRaw = Number(input?.strength);
+  const confidenceRaw = Number(input?.confidence);
+  const evidence = (Array.isArray(input?.evidence) ? input.evidence : [])
+    .slice(0, 50)
+    .map((item) => ({
+      kind: EVIDENCE_KINDS.includes(item?.kind) ? item.kind : 'note',
+      scriptId: asText(item?.scriptId, 64),
+      sceneId: asText(item?.sceneId, 64),
+      lineId: asText(item?.lineId, 64),
+      note: asText(item?.note, 300),
+    }))
+    .filter((item) => item.scriptId || item.sceneId || item.lineId || item.note);
+  const stamp = nowIso();
+  return {
+    id: asText(input?.id, 64) || newId('rel_'),
+    from,
+    to,
+    type: asText(input?.type, 40) || 'custom',
+    direction,
+    strength: Number.isFinite(strengthRaw)
+      ? Math.min(100, Math.max(0, Math.round(strengthRaw)))
+      : 50,
+    confidence: Number.isFinite(confidenceRaw)
+      ? Math.min(1, Math.max(0, Math.round(confidenceRaw * 100) / 100))
+      : 1,
+    evidence,
+    note: asText(input?.note, 300),
+    createdAt: previous?.createdAt || stamp,
+    updatedAt: stamp,
+  };
+}
+
+function normalizeRelations(list, characters, previousList = []) {
+  const known = new Set((characters || []).map((character) => character.id));
+  const byId = new Map((previousList || []).map((relation) => [relation.id, relation]));
+  const seen = new Set();
+  const result = [];
+  for (const input of Array.isArray(list) ? list : []) {
+    const relation = normalizeRelation(input, byId.get(input?.id));
+    if (!relation) continue;
+    if (!known.has(relation.from) || !known.has(relation.to)) continue;
+    if (seen.has(relation.id)) continue;
+    seen.add(relation.id);
+    result.push(relation);
+    if (result.length >= 1000) break;
+  }
+  return result;
+}
+
 /** 剧本引用到的角色名（cast 与说话人） */
 function referencedCharacterNames(script) {
   const names = new Set();
@@ -2145,6 +2205,7 @@ function querySearchIndex(query, limit) {
       if (site.archivedAt) throw new HttpError(409, '站点已归档，无法新增项目');
       const body = await readJsonBody(req);
       const stamp = nowIso();
+      const createdCharacters = normalizeProjectCharacters(body.characters);
       const project = {
         id: newId('proj_'),
         name: cleanName(body.name, '未命名项目'),
@@ -2156,7 +2217,8 @@ function querySearchIndex(query, limit) {
         ),
         createdAt: stamp,
         updatedAt: stamp,
-        characters: normalizeProjectCharacters(body.characters),
+        characters: createdCharacters,
+        relations: normalizeRelations(body.relations, createdCharacters, []),
         scripts: [],
       };
       site.projects.unshift(project);
@@ -2239,6 +2301,12 @@ function querySearchIndex(query, limit) {
         }
         const characters = body.characters.map(normalizeCharacter);
         const renamedScripts = await saveProjectCharacters(ref, characters);
+        if (Array.isArray(ref.project.relations) && ref.project.relations.length) {
+          const known = new Set(characters.map((character) => character.id));
+          ref.project.relations = ref.project.relations.filter(
+            (relation) => known.has(relation.from) && known.has(relation.to),
+          );
+        }
         const stamp = nowIso();
         ref.project.updatedAt = stamp;
         ref.site.updatedAt = stamp;
@@ -2246,6 +2314,102 @@ function querySearchIndex(query, limit) {
         sendJson(res, 200, { ok: true, characters, renamedScripts });
         return;
       }
+      throw new HttpError(405, '不支持的方法');
+    }
+
+    const relationsMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/relations(\/cooccurrence)?$/,
+    );
+    if (relationsMatch) {
+      const projectId = decodeURIComponent(relationsMatch[1]);
+      const wantCooccurrence = Boolean(relationsMatch[2]);
+      const library = await getLibrary();
+      const ref = findProject(library, projectId);
+      if (!ref) throw new HttpError(404, '项目不存在');
+      if (ref.project.archivedAt || ref.site.archivedAt) throw new HttpError(409, '项目已归档');
+
+      if (wantCooccurrence && req.method === 'GET') {
+        if (getProjectLock(projectId)) throw new HttpError(423, '项目正在导出 / 导入，请稍后再试');
+        const byName = new Map(
+          (ref.project.characters || []).map((character) => [character.name, character]),
+        );
+        const pairMap = new Map();
+        let scanned = 0;
+        for (const entry of ref.project.scripts || []) {
+          let script;
+          try {
+            script = JSON.parse(await fs.readFile(scriptFile(entry.id), 'utf8'));
+          } catch {
+            continue;
+          }
+          scanned += 1;
+          for (const scene of script.scenes || []) {
+            const names = new Set(scene.cast || []);
+            for (const beat of scene.beats || []) {
+              for (const line of beat.lines || []) {
+                if (line.type === 'dialogue' && line.speaker) names.add(line.speaker);
+              }
+            }
+            const present = [...names].filter((name) => byName.has(name));
+            for (let i = 0; i < present.length; i += 1) {
+              for (let j = i + 1; j < present.length; j += 1) {
+                const [a, b] = [present[i], present[j]].sort();
+                const key = `${a}\u0000${b}`;
+                let bucket = pairMap.get(key);
+                if (!bucket) {
+                  bucket = { names: [a, b], count: 0, scenes: [] };
+                  pairMap.set(key, bucket);
+                }
+                bucket.count += 1;
+                if (bucket.scenes.length < 20) {
+                  bucket.scenes.push({
+                    scriptId: entry.id,
+                    scriptTitle: entry.title,
+                    sceneId: scene.id,
+                    sceneTitle: scene.title || '',
+                  });
+                }
+              }
+            }
+          }
+        }
+        const pairs = [...pairMap.values()].map((bucket) => ({
+          a: byName.get(bucket.names[0]).id,
+          b: byName.get(bucket.names[1]).id,
+          nameA: bucket.names[0],
+          nameB: bucket.names[1],
+          count: bucket.count,
+          scenes: bucket.scenes,
+        }));
+        pairs.sort((left, right) => right.count - left.count);
+        sendJson(res, 200, { pairs, scanned });
+        return;
+      }
+
+      if (req.method === 'GET') {
+        sendJson(res, 200, { relations: ref.project.relations || [] });
+        return;
+      }
+
+      if (req.method === 'PUT') {
+        if (getProjectLock(projectId)) throw new HttpError(423, '项目正在导出 / 导入，请稍后再试');
+        const body = await readJsonBody(req);
+        if (!Array.isArray(body.relations)) {
+          throw new HttpError(400, '缺少 relations 数组');
+        }
+        ref.project.relations = normalizeRelations(
+          body.relations,
+          ref.project.characters || [],
+          ref.project.relations || [],
+        );
+        const stamp = nowIso();
+        ref.project.updatedAt = stamp;
+        ref.site.updatedAt = stamp;
+        await saveLibrary(library);
+        sendJson(res, 200, { ok: true, relations: ref.project.relations });
+        return;
+      }
+
       throw new HttpError(405, '不支持的方法');
     }
 

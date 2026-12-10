@@ -1,7 +1,9 @@
 import type {
   Character,
+  CooccurrencePair,
   Library,
   LoreEntry,
+  Relation,
   WikiSearchResult,
   WikiStatus,
   ProjectNode,
@@ -84,6 +86,7 @@ export interface ProjectInput {
   color?: string;
   /** 项目级角色档案（导入项目时随包带入） */
   characters?: import('../types').Character[];
+  relations?: import('../types').Relation[];
 }
 
 export async function fetchTree(): Promise<Library> {
@@ -574,6 +577,38 @@ export async function resetProjectCharacterStats(projectId: string): Promise<voi
     { method: 'DELETE' },
   );
   await parseJson<{ ok: boolean }>(response);
+}
+
+export async function fetchProjectRelations(projectId: string): Promise<Relation[]> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/relations`, {
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  const data = await parseJson<{ relations: Relation[] }>(response);
+  return data.relations || [];
+}
+
+export async function saveProjectRelations(
+  projectId: string,
+  relations: Relation[],
+): Promise<Relation[]> {
+  const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/relations`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ relations }),
+  });
+  const data = await parseJson<{ relations: Relation[] }>(response);
+  return data.relations || [];
+}
+
+export async function fetchRelationCooccurrence(
+  projectId: string,
+): Promise<{ pairs: CooccurrencePair[]; scanned: number }> {
+  const response = await fetch(
+    `/api/projects/${encodeURIComponent(projectId)}/relations/cooccurrence`,
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+  );
+  return parseJson<{ pairs: CooccurrencePair[]; scanned: number }>(response);
 }
 
 export async function saveProjectCharacters(

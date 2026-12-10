@@ -12,6 +12,7 @@ interface ProjectBundle {
   project?: { name?: string; description?: string; status?: string; color?: string };
   /** 项目级角色档案；旧包可能只有剧本里的 characters */
   characters?: Script['characters'];
+  relations?: import('../types').Relation[];
   scripts?: Script[];
 }
 
@@ -128,6 +129,7 @@ export function ProjectImportDialog({
           : '制作中',
         color: bundle.project?.color,
         characters: bundle.characters || [],
+        relations: bundle.relations || [],
       });
       projectId = project.id;
       setCreatedId(project.id);

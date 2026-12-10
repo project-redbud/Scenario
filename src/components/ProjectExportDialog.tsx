@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Lock, Music2 } from 'lucide-react';
-import { fetchProjectCharacters, fetchScript, lockProject, unlockProject } from '../lib/api';
+import { fetchProjectCharacters, fetchProjectRelations, fetchScript, lockProject, unlockProject } from '../lib/api';
 import type { ProjectNode, Script } from '../types';
 import { downloadFile } from '../lib/utils';
 import { Button, Modal, ModalHeader, ProgressBar } from './ui';
@@ -96,6 +96,7 @@ export function ProjectExportDialog({
         const projectCharacters = await fetchProjectCharacters(projectId)
           .then((data) => data.characters)
           .catch(() => scripts[0]?.characters || []);
+        const projectRelations = await fetchProjectRelations(projectId).catch(() => []);
         const bundle = {
           format: 'scenario-project',
           version: 1,
@@ -107,6 +108,7 @@ export function ProjectExportDialog({
             color: project.color,
           },
           characters: projectCharacters,
+          relations: projectRelations,
           scripts: scripts.map((script) => {
             const copy: Record<string, unknown> = { ...script };
             delete copy.characters;
