@@ -8,6 +8,7 @@ import {
   Download,
   FilePlus2,
   Settings2,
+  Stethoscope,
   Table2,
 } from 'lucide-react';
 import { href } from '../lib/hooks';
@@ -17,6 +18,7 @@ import { formatDate, pad2, tint } from '../lib/utils';
 import { Button, EmptyHint, IconButton, StatGrid, StatusBadge, useToast } from './ui';
 import { exportProjectStory } from '../lib/storyExport';
 import { ProjectCharactersPreview } from './ProjectCharacters';
+import { AuditDialog } from './AuditDialog';
 
 export function ProjectView({
   project,
@@ -39,6 +41,7 @@ export function ProjectView({
   const toast = useToast();
   const [moving, setMoving] = useState('');
   const [storyBusy, setStoryBusy] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   const exportStory = async () => {
     setStoryBusy(true);
@@ -105,6 +108,10 @@ export function ProjectView({
           <IconButton onClick={onArchive} title="移到归档" aria-label="归档项目">
             <Archive size={15} />
           </IconButton>
+          <Button variant="outline" onClick={() => setAuditOpen(true)} title="检查说话人、空分镜、音频与命名">
+            <Stethoscope size={13} />
+            <span className="hidden sm:inline">体检</span>
+          </Button>
           <Button
             variant="outline"
             onClick={onExportTables}
@@ -237,6 +244,8 @@ export function ProjectView({
       )}
 
       <ProjectCharactersPreview projectId={project.id} />
+
+      <AuditDialog open={auditOpen} onClose={() => setAuditOpen(false)} projectId={project.id} />
     </div>
   );
 }

@@ -2,14 +2,8 @@ import { useState } from 'react';
 import { FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import type { Character, Script } from '../types';
 import { fetchProjectCharacters, fetchScript } from '../lib/api';
-import {
-  buildShotCsv,
-  buildVoiceCsv,
-  csvDate,
-  downloadCsv,
-  getSpeechRate,
-  safeFileName,
-} from '../lib/csv';
+import { buildShotCsv, buildVoiceCsv, csvDate, downloadCsv, safeFileName } from '../lib/csv';
+import { getSpeechRate } from '../lib/analysis';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
 import { Modal, ModalHeader, useToast } from './ui';

@@ -3,6 +3,7 @@ import { href } from '../lib/hooks';
 import { useStore } from '../lib/store';
 import { useWorkspace } from '../lib/workspace';
 import { characterByName, cn, formatDate, pad2, sceneStats, scriptStats, tint } from '../lib/utils';
+import { sceneMinutes, scriptMinutes } from '../lib/analysis';
 import { Avatar, Button, Chip, IconButton } from './ui';
 import { GAMEPLAY_BY_KEY } from '../../shared/gameplay.js';
 
@@ -92,6 +93,8 @@ export function Overview({
           <span>分镜 {pad2(stats.beats)}</span>
           <span className="h-3 w-px bg-line" />
           <span>行 {pad2(stats.lines)}</span>
+          <span className="h-3 w-px bg-line" />
+          <span>约 {scriptMinutes(script)} 分钟</span>
           <span className="h-3 w-px bg-line" />
           <span>更新于 {formatDate(script.meta.updatedAt)}</span>
         </div>
@@ -202,6 +205,8 @@ export function Overview({
                     <span>{sStats.lines} 行</span>
                     <span className="text-line-strong">/</span>
                     <span>{sStats.words} 字</span>
+                    <span className="text-line-strong">/</span>
+                    <span>约 {sceneMinutes(scene)} 分</span>
                     {scene.cast.length ? (
                       <span className="ml-1 flex -space-x-1.5">
                         {scene.cast.slice(0, 4).map((name) => {

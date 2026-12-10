@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Settings2 } from 'lucide-react';
 import { useStore } from '../lib/store';
+import { getSpeechRate, setSpeechRate } from '../lib/analysis';
 import { Button, Modal, ModalHeader, useToast } from './ui';
 
 export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { script, actions } = useStore();
   const toast = useToast();
   const [draft, setDraft] = useState({ title: '', subtitle: '', logline: '', author: '' });
+  const [wpm, setWpm] = useState(getSpeechRate());
 
   useEffect(() => {
     if (!open || !script) return;
@@ -16,6 +18,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       logline: script.meta.logline,
       author: script.meta.author,
     });
+    setWpm(getSpeechRate());
   }, [open, script]);
 
   if (!script) return null;
@@ -98,6 +101,31 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           <Button variant="primary" onClick={apply}>
             应用
           </Button>
+        </div>
+        <div className="border-t border-line pt-3">
+          <label className="flex items-end gap-2">
+            <span className="min-w-0 flex-1">
+              <span className="mb-1.5 block font-mono text-[9px] tracking-[0.18em] text-ink-4">
+                配音语速（字 / 分钟）
+              </span>
+              <input
+                type="number"
+                min={60}
+                max={600}
+                step={10}
+                className="field !w-[110px] !text-[13px]"
+                value={wpm}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  setWpm(next);
+                  if (Number.isFinite(next) && next >= 60 && next <= 600) setSpeechRate(next);
+                }}
+              />
+            </span>
+            <span className="pb-2 text-[10px] leading-relaxed text-ink-4">
+              影响剧本概览与配音表的时长估算，只存在本机
+            </span>
+          </label>
         </div>
       </div>
     </Modal>

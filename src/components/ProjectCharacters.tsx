@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import {
   ArrowUpRight,
   Download,
+  Grid3X3,
   PencilLine,
   Plus,
   RefreshCw,
@@ -23,6 +24,7 @@ import { mergeCharacters, parseCharacterFile, type MergeSummary } from '../lib/c
 import type { Character, Identity } from '../types';
 import { cn, identitiesOf, tint, uid } from '../lib/utils';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MatrixDialog } from './MatrixDialog';
 import { Avatar, Button, EmptyHint, IconButton, Modal, ModalHeader, useToast } from './ui';
 
 function downloadProjectCharacters(title: string, characters: Character[]) {
@@ -163,6 +165,7 @@ export function ProjectCharacters({
   const [detail, setDetail] = useState<Character | null>(null);
   const [filter, setFilter] = useState('');
   const [onlyVoiced, setOnlyVoiced] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
   const [pending, setPending] = useState<(MergeSummary & { fileName: string }) | null>(null);
 
   const load = useCallback(async () => {
@@ -323,6 +326,15 @@ export function ProjectCharacters({
             onChange={(event) => void pickFile(event)}
             aria-label="导入项目角色档案"
           />
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setMatrixOpen(true)}
+            title="按场次查看每个角色说了多少句"
+          >
+            <Grid3X3 size={12} />
+            出场矩阵
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -604,6 +616,12 @@ export function ProjectCharacters({
           })}
         </div>
       )}
+
+      <MatrixDialog
+        open={matrixOpen}
+        onClose={() => setMatrixOpen(false)}
+        projectId={projectId}
+      />
 
       <Modal
         open={Boolean(detail)}

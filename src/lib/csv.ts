@@ -1,4 +1,5 @@
 import type { Character, Script, ScriptLine } from '../types';
+import { getSpeechRate } from './analysis';
 
 const BOM = '\ufeff';
 
@@ -33,11 +34,6 @@ const TYPE_LABEL: Record<string, string> = {
   audio: '音频',
   gameplay: '玩法',
 };
-
-export function getSpeechRate(): number {
-  const raw = Number(localStorage.getItem('scenario:wpm'));
-  return Number.isFinite(raw) && raw >= 60 && raw <= 600 ? raw : 220;
-}
 
 export function csvDate(): string {
   return new Date().toISOString().slice(0, 10).replace(/-/g, '');
