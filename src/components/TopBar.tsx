@@ -424,7 +424,7 @@ export function TopBar({
                           onOpenExportTables();
                         }}
                       >
-                        导出表格（配音 / 分镜）…
+                        导出文件（表格 / Word）…
                       </MenuItem>
                     ) : null}
                     {onPrint ? (

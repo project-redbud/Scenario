@@ -237,6 +237,8 @@ async function listScripts(args = {}) {
         rows.push({
           scriptId: script.id,
           title: script.title,
+          siteId: site.id,
+          projectId: project.id,
           site: site.name,
           project: project.name,
           scenes: script.stats?.scenes ?? 0,
@@ -371,6 +373,248 @@ async function updateScriptMeta(args = {}) {
   });
 }
 
+
+/* ------------------------- 行级 / 角色 / 设定集工具 ------------------------- */
+
+const LINE_TYPES = ['dialogue', 'action', 'narration', 'stage', 'audio', 'gameplay'];
+
+function newLineId() {
+  return `l_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+}
+
+function findBeat(script, args) {
+  const scene = findScene(script, sceneLocator(args));
+  if (!scene) {
+    throw new Error('没有找到场景：用 sceneId / sceneIndex / sceneTitle 指定，或先调用 get_script');
+  }
+  let beat;
+  if (args.beatId) {
+    beat = (scene.beats || []).find((item) => item.id === args.beatId);
+  } else if (Number.isFinite(args.beatIndex) && args.beatIndex > 0) {
+    beat = (scene.beats || [])[args.beatIndex - 1];
+  }
+  if (!beat) {
+    throw new Error('没有找到分镜：用 beatId 或 beatIndex（从 1 开始）指定，或先调用 get_scene');
+  }
+  return { scene, beat };
+}
+
+function linePatch(args) {
+  const patch = {};
+  for (const key of ['speaker', 'display', 'cue', 'text']) {
+    if (typeof args[key] === 'string') patch[key] = args[key];
+  }
+  if (typeof args.type === 'string') {
+    if (!LINE_TYPES.includes(args.type)) {
+      throw new Error(`不支持的 type「${args.type}」，可选：${LINE_TYPES.join(' / ')}`);
+    }
+    if (args.type === 'gameplay') {
+      throw new Error('玩法行请用 update_scene 的文本格式更新（需要玩法类型与参数）');
+    }
+    patch.type = args.type;
+  }
+  return patch;
+}
+
+async function getBeat(args = {}) {
+  const script = await loadScript(args.scriptId);
+  const { scene, beat } = findBeat(script, args);
+  return textResult({
+    scriptId: args.scriptId,
+    scene: { id: scene.id, title: scene.title },
+    beat: {
+      id: beat.id,
+      title: beat.title,
+      branchGroup: beat.branchGroup || '',
+      condition: Boolean(beat.condition),
+      lines: (beat.lines || []).map((line, index) => ({
+        index: index + 1,
+        id: line.id,
+        type: line.type,
+        speaker: line.speaker,
+        display: line.display,
+        cue: line.cue,
+        text: line.text,
+      })),
+    },
+  });
+}
+
+async function updateLine(args = {}) {
+  const script = await loadScript(args.scriptId);
+  const { beat } = findBeat(script, args);
+  const lines = beat.lines || [];
+  const index = args.lineId
+    ? lines.findIndex((line) => line.id === args.lineId)
+    : Number.isFinite(args.lineIndex) && args.lineIndex > 0
+      ? args.lineIndex - 1
+      : -1;
+  if (index < 0 || !lines[index]) {
+    throw new Error('没有找到要改的行：用 lineId 或 lineIndex（从 1 开始）');
+  }
+  const patch = linePatch(args);
+  if (!Object.keys(patch).length) throw new Error('没有需要修改的字段');
+  lines[index] = { ...lines[index], ...patch };
+  const saved = await saveScript(args.scriptId, script);
+  return textResult({ ok: true, line: lines[index], updatedAt: saved.updatedAt });
+}
+
+async function insertLine(args = {}) {
+  const script = await loadScript(args.scriptId);
+  const { beat } = findBeat(script, args);
+  const lines = beat.lines || [];
+  let index = lines.length;
+  if (args.afterLineId) {
+    const found = lines.findIndex((line) => line.id === args.afterLineId);
+    if (found < 0) throw new Error(`没有找到 afterLineId「${args.afterLineId}」`);
+    index = found + 1;
+  } else if (Number.isFinite(args.position) && args.position > 0) {
+    index = Math.min(args.position - 1, lines.length);
+  }
+  const line = {
+    id: newLineId(),
+    type: args.type || 'dialogue',
+    speaker: typeof args.speaker === 'string' ? args.speaker : '',
+    display: typeof args.display === 'string' ? args.display : '',
+    cue: typeof args.cue === 'string' ? args.cue : '',
+    text: typeof args.text === 'string' ? args.text : '',
+  };
+  if (!LINE_TYPES.includes(line.type)) {
+    throw new Error(`不支持的 type「${line.type}」，可选：${LINE_TYPES.join(' / ')}`);
+  }
+  if (line.type === 'gameplay') {
+    throw new Error('玩法行请用 update_scene 的文本格式写入');
+  }
+  lines.splice(index, 0, line);
+  const saved = await saveScript(args.scriptId, script);
+  return textResult({ ok: true, index: index + 1, line, updatedAt: saved.updatedAt });
+}
+
+async function deleteLine(args = {}) {
+  const script = await loadScript(args.scriptId);
+  const { beat } = findBeat(script, args);
+  const lines = beat.lines || [];
+  const index = args.lineId
+    ? lines.findIndex((line) => line.id === args.lineId)
+    : Number.isFinite(args.lineIndex) && args.lineIndex > 0
+      ? args.lineIndex - 1
+      : -1;
+  if (index < 0 || !lines[index]) throw new Error('没有找到要删的行');
+  const [removed] = lines.splice(index, 1);
+  const saved = await saveScript(args.scriptId, script);
+  return textResult({ ok: true, removed, updatedAt: saved.updatedAt });
+}
+
+async function renameBeat(args = {}) {
+  const script = await loadScript(args.scriptId);
+  const { beat } = findBeat(script, args);
+  if (typeof args.title !== 'string') throw new Error('缺少 title');
+  beat.title = args.title;
+  const saved = await saveScript(args.scriptId, script);
+  return textResult({ ok: true, beatId: beat.id, title: beat.title, updatedAt: saved.updatedAt });
+}
+
+async function moveBeat(args = {}) {
+  const script = await loadScript(args.scriptId);
+  const { scene, beat } = findBeat(script, args);
+  const list = scene.beats || [];
+  const index = list.findIndex((item) => item.id === beat.id);
+  const target = index + (args.dir === 1 ? 1 : -1);
+  if (target < 0 || target >= list.length) {
+    return textResult({ ok: true, moved: false, message: '已经在边界上，没有移动。' });
+  }
+  [list[index], list[target]] = [list[target], list[index]];
+  const saved = await saveScript(args.scriptId, script);
+  return textResult({ ok: true, moved: true, index: target + 1, updatedAt: saved.updatedAt });
+}
+
+async function listCharacters(args = {}) {
+  if (!args.projectId) throw new Error('缺少 projectId：先调用 list_scripts 拿到');
+  const data = await api(`/api/projects/${encodeURIComponent(args.projectId)}/characters?stats=1`);
+  return textResult({
+    projectId: args.projectId,
+    count: (data.characters || []).length,
+    characters: (data.characters || []).map((character) => ({
+      id: character.id,
+      name: character.name,
+      color: character.color,
+      desc: character.desc,
+      identities: (character.identities || []).map((identity) => ({
+        name: identity.name,
+        role: identity.role,
+        note: identity.note,
+      })),
+      lines: data.stats?.[character.name]?.lines ?? 0,
+      scenes: data.stats?.[character.name]?.scenes ?? 0,
+    })),
+  });
+}
+
+async function updateCharacter(args = {}) {
+  if (!args.projectId) throw new Error('缺少 projectId');
+  if (!args.characterId && !args.name) throw new Error('需要用 characterId 或 name 指定角色');
+  const data = await api(`/api/projects/${encodeURIComponent(args.projectId)}/characters`);
+  const characters = data.characters || [];
+  const target = characters.find(
+    (character) =>
+      character.id === args.characterId ||
+      (args.name && character.name.trim() === String(args.name).trim()),
+  );
+  if (!target) throw new Error('没有找到这个角色');
+  const next = characters.map((character) =>
+    character.id === target.id
+      ? {
+          ...character,
+          ...(typeof args.newName === 'string' && args.newName.trim()
+            ? { name: args.newName.trim() }
+            : {}),
+          ...(typeof args.desc === 'string' ? { desc: args.desc } : {}),
+          ...(typeof args.color === 'string' ? { color: args.color } : {}),
+        }
+      : character,
+  );
+  const saved = await api(`/api/projects/${encodeURIComponent(args.projectId)}/characters`, {
+    method: 'PUT',
+    body: JSON.stringify({ characters: next }),
+  });
+  return textResult({
+    ok: true,
+    character: saved.characters.find((character) => character.id === target.id) || target,
+    renamedScripts: saved.renamedScripts,
+    note: saved.renamedScripts
+      ? `改名已同步到 ${saved.renamedScripts} 部剧本的出场与说话人`
+      : undefined,
+  });
+}
+
+async function searchLore(args = {}) {
+  const q = String(args.q || '').trim();
+  if (!q) throw new Error('缺少 q');
+  const data = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  return textResult({
+    query: q,
+    count: (data.lore || []).length,
+    lore: (data.lore || []).map((item) => ({
+      id: item.id,
+      title: item.title,
+      snippet: item.snippet,
+    })),
+  });
+}
+
+async function updateLore(args = {}) {
+  if (!args.id) throw new Error('缺少 id');
+  const body = {};
+  if (typeof args.title === 'string') body.title = args.title;
+  if (typeof args.body === 'string') body.body = args.body;
+  if (!Object.keys(body).length) throw new Error('没有需要修改的字段');
+  const entry = await api(`/api/lore/${encodeURIComponent(args.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+  return textResult({ ok: true, entry: { id: entry.id, title: entry.title, updatedAt: entry.updatedAt } });
+}
+
 /* ------------------------------- 工具清单 ------------------------------- */
 
 const TOOLS = [
@@ -454,6 +698,181 @@ const TOOLS = [
     },
   },
   {
+    name: 'get_beat',
+    description: '读取一个分镜：返回行 id、类型、说话人与正文。行级修改前先用它拿 lineId。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scriptId: { type: 'string' },
+        sceneId: { type: 'string' },
+        sceneIndex: { type: 'number', description: '第几场，从 1 开始' },
+        beatId: { type: 'string' },
+        beatIndex: { type: 'number', description: '场景内第几个分镜，从 1 开始' },
+      },
+      required: ['scriptId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_line',
+    description:
+      '改一行（台词/动作/旁白/场景/音频）的字段：type、speaker、display、cue、text。用 lineId 或 lineIndex 定位；只传需要改的字段，其余不动。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scriptId: { type: 'string' },
+        sceneId: { type: 'string' },
+        sceneIndex: { type: 'number' },
+        beatId: { type: 'string' },
+        beatIndex: { type: 'number' },
+        lineId: { type: 'string' },
+        lineIndex: { type: 'number', description: '分镜内第几行，从 1 开始' },
+        type: {
+          type: 'string',
+          enum: ['dialogue', 'action', 'narration', 'stage', 'audio'],
+        },
+        speaker: { type: 'string' },
+        display: { type: 'string' },
+        cue: { type: 'string' },
+        text: { type: 'string' },
+      },
+      required: ['scriptId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'insert_line',
+    description:
+      '在分镜里插入一行。用 afterLineId 插在指定行之后，或用 position（从 1 开始）指定位置；都不传则追加到末尾。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scriptId: { type: 'string' },
+        sceneId: { type: 'string' },
+        sceneIndex: { type: 'number' },
+        beatId: { type: 'string' },
+        beatIndex: { type: 'number' },
+        afterLineId: { type: 'string' },
+        position: { type: 'number' },
+        type: {
+          type: 'string',
+          enum: ['dialogue', 'action', 'narration', 'stage', 'audio'],
+          description: '默认 dialogue',
+        },
+        speaker: { type: 'string' },
+        display: { type: 'string' },
+        cue: { type: 'string' },
+        text: { type: 'string' },
+      },
+      required: ['scriptId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'delete_line',
+    description: '删除分镜里的一行（用 lineId 或 lineIndex 定位）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scriptId: { type: 'string' },
+        sceneId: { type: 'string' },
+        sceneIndex: { type: 'number' },
+        beatId: { type: 'string' },
+        beatIndex: { type: 'number' },
+        lineId: { type: 'string' },
+        lineIndex: { type: 'number' },
+      },
+      required: ['scriptId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'rename_beat',
+    description: '改分镜标题。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scriptId: { type: 'string' },
+        sceneId: { type: 'string' },
+        sceneIndex: { type: 'number' },
+        beatId: { type: 'string' },
+        beatIndex: { type: 'number' },
+        title: { type: 'string' },
+      },
+      required: ['scriptId', 'title'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'move_beat',
+    description: '在同场景内上移（dir=-1）或下移（dir=1）一个分镜。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scriptId: { type: 'string' },
+        sceneId: { type: 'string' },
+        sceneIndex: { type: 'number' },
+        beatId: { type: 'string' },
+        beatIndex: { type: 'number' },
+        dir: { type: 'number', enum: [-1, 1] },
+      },
+      required: ['scriptId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_characters',
+    description: '列出项目的角色档案（含台词数、出场场次）。projectId 从 list_scripts 拿。',
+    inputSchema: {
+      type: 'object',
+      properties: { projectId: { type: 'string' } },
+      required: ['projectId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_character',
+    description:
+      '修改角色档案：改名（newName，会级联同步所有剧本的出场与说话人）、简介 desc、颜色 color。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        characterId: { type: 'string' },
+        name: { type: 'string', description: '用当前名字定位（与 characterId 二选一）' },
+        newName: { type: 'string' },
+        desc: { type: 'string' },
+        color: { type: 'string' },
+      },
+      required: ['projectId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'search_lore',
+    description: '在设定集里搜索词条，返回 id、标题与摘要；改词条前先拿到 id。',
+    inputSchema: {
+      type: 'object',
+      properties: { q: { type: 'string' } },
+      required: ['q'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'update_lore',
+    description: '修改本地设定集词条（MediaWiki 同步来的词条只读）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        body: { type: 'string' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'update_script_meta',
     description: '修改剧本元信息（标题 / 副标题 / 一句话简介 / 作者）。只传需要改的字段。',
     inputSchema: {
@@ -478,6 +897,16 @@ const HANDLERS = {
   update_scene: updateScene,
   append_scene: appendScene,
   update_script_meta: updateScriptMeta,
+  get_beat: getBeat,
+  update_line: updateLine,
+  insert_line: insertLine,
+  delete_line: deleteLine,
+  rename_beat: renameBeat,
+  move_beat: moveBeat,
+  list_characters: listCharacters,
+  update_character: updateCharacter,
+  search_lore: searchLore,
+  update_lore: updateLore,
 };
 
 /* ------------------------------- 协议层 ------------------------------- */

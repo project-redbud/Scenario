@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
+import { FileDown, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import type { Character, Script } from '../types';
 import { fetchProjectCharacters, fetchScript } from '../lib/api';
 import { buildShotCsv, buildVoiceCsv, csvDate, downloadCsv, safeFileName } from '../lib/csv';
+import { buildStoryRtf } from '../lib/rtf';
 import { getSpeechRate } from '../lib/analysis';
 import { useStore } from '../lib/store';
+import { downloadFile } from '../lib/utils';
 import { useWorkspace } from '../lib/workspace';
 import { Modal, ModalHeader, useToast } from './ui';
 
@@ -22,9 +24,14 @@ export function ExportTablesDialog({
   const { script } = useStore();
   const { findProject } = useWorkspace();
   const toast = useToast();
-  const [busy, setBusy] = useState<'voice' | 'shot' | ''>('');
+  const [busy, setBusy] = useState<'voice' | 'shot' | 'word' | ''>('');
 
-  const gather = async (): Promise<{ scripts: Script[]; characters: Character[]; name: string }> => {
+  const gather = async (): Promise<{
+    scripts: Script[];
+    characters: Character[];
+    name: string;
+    description: string;
+  }> => {
     if (!scope) throw new Error('没有指定导出范围');
     if (scope.kind === 'script') {
       if (!script) throw new Error('还没有打开剧本');
@@ -32,6 +39,7 @@ export function ExportTablesDialog({
         scripts: [script],
         characters: script.characters || [],
         name: script.meta.title || '剧本',
+        description: script.meta.logline || '',
       };
     }
     const ref = findProject(scope.projectId);
@@ -44,7 +52,12 @@ export function ExportTablesDialog({
     const { characters } = await fetchProjectCharacters(scope.projectId).catch(() => ({
       characters: [],
     }));
-    return { scripts, characters, name: ref.project.name };
+    return {
+      scripts,
+      characters,
+      name: ref.project.name,
+      description: ref.project.description || '',
+    };
   };
 
   const exportVoice = async () => {
@@ -92,6 +105,22 @@ export function ExportTablesDialog({
     }
   };
 
+  const exportWord = async () => {
+    if (busy) return;
+    setBusy('word');
+    try {
+      const { scripts, characters, name, description } = await gather();
+      const rtf = buildStoryRtf(name, characters, scripts, description);
+      downloadFile(`${safeFileName(name)}-剧情.rtf`, rtf, 'application/rtf');
+      toast('已导出 Word 文档（.rtf）');
+      onClose();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '导出失败', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const options = [
     {
       key: 'voice' as const,
@@ -99,6 +128,13 @@ export function ExportTablesDialog({
       title: '配音表',
       desc: '角色汇总（句数 / 字数 / 估计时长 / 出场）＋ 台词明细（场次 / 分镜 / 括注 / 音频）',
       run: exportVoice,
+    },
+    {
+      key: 'word' as const,
+      icon: <FileDown size={15} />,
+      title: 'Word 文档（.rtf）',
+      desc: '阅读版全文：角色档案 + 场次 / 分镜 / 台词，Word、WPS 可直接打开',
+      run: exportWord,
     },
     {
       key: 'shot' as const,
@@ -112,8 +148,8 @@ export function ExportTablesDialog({
   return (
     <Modal open={open} onClose={busy ? () => {} : onClose} width="max-w-[540px]" label="导出表格">
       <ModalHeader
-        title="导出表格"
-        desc="给配音与制作用的 CSV，Excel 可直接打开；时长按当前语速估算。"
+        title="导出文件"
+        desc="表格给配音与制作（Excel 直接打开），Word 给阅读与外部传阅；时长按当前语速估算。"
         onClose={busy ? () => {} : onClose}
       />
       <div className="space-y-2 px-5 py-4">

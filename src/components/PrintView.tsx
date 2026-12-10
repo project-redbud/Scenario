@@ -1,5 +1,6 @@
 import { ArrowLeft, Printer } from 'lucide-react';
 import { useStore } from '../lib/store';
+import { useWorkspace } from '../lib/workspace';
 import { href, navigate } from '../lib/hooks';
 import { characterByName, groupBeats, pad2, primaryRole, scriptStats } from '../lib/utils';
 import type { Beat } from '../types';
@@ -29,6 +30,8 @@ function PrintBeatLines({ beat }: { beat: Beat }) {
 /** 打印 / 另存 PDF：整部剧本连续排版，屏幕上是预览，打印时按场景分页 */
 export function PrintView({ scriptId }: { scriptId: string }) {
   const { script, spoilerGuard } = useStore();
+  const { findScript } = useWorkspace();
+  const projectName = findScript(scriptId)?.project.name || '';
   if (!script) return null;
 
   const stats = scriptStats(script);
@@ -91,6 +94,7 @@ export function PrintView({ scriptId }: { scriptId: string }) {
             </p>
           ) : null}
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[9.5px] text-ink-4">
+            {projectName ? <span>项目 {projectName}</span> : null}
             {script.meta.author ? <span>作者 {script.meta.author}</span> : null}
             <span>
               {stats.scenes} 场 · {stats.beats} 分镜 · {stats.lines} 行 · {stats.words} 字
@@ -100,6 +104,26 @@ export function PrintView({ scriptId }: { scriptId: string }) {
             </span>
           </div>
         </header>
+
+        {script.characters.length ? (
+          <section className="mt-6 border-b border-line pb-5">
+            <div className="font-mono text-[9px] uppercase tracking-[0.3em] text-ink-4">
+              角色档案
+            </div>
+            <div className="mt-2 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+              {script.characters.map((character) => {
+                const role = primaryRole(character);
+                return (
+                  <p key={character.id} className="text-[10.5px] leading-[1.75] text-ink-3">
+                    <span className="font-medium text-ink-2">{character.name}</span>
+                    {role ? <span className="text-ink-3">（{role}）</span> : null}
+                    {character.desc ? <span className="text-ink-4"> —— {character.desc}</span> : null}
+                  </p>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
 
         {script.scenes.map((scene, si) => (
           <section key={scene.id} className="print-scene mt-10">

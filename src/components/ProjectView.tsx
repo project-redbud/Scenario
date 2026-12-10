@@ -115,10 +115,10 @@ export function ProjectView({
           <Button
             variant="outline"
             onClick={onExportTables}
-            title="导出配音表 / 分镜表（CSV）"
+            title="导出配音表 / 分镜表（CSV）与 Word 文档"
           >
             <Table2 size={13} />
-            <span className="hidden sm:inline">导出表</span>
+            <span className="hidden sm:inline">导出文件</span>
           </Button>
           <Button
             variant="outline"

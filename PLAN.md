@@ -20,7 +20,7 @@
 | M1 交付物 | 配音表、分镜表 CSV | 能把剧本变成可排期的表 ✔ 2026-12-10 |
 | M2 检索 | 搜索索引、角色筛选 | 大项目也能秒查 ✔ 2026-12-10 |
 | M3 质量与规划 | 剧本体检、角色×场次矩阵、时长估算、冒烟测试 | 写长剧本不失控 ✔ 2026-12-10 |
-| M4 导出与 AI | PDF/Word、MCP 行级编辑、MCP 角色/设定集 | 对外交付与 AI 精修 |
+| M4 导出与 AI | PDF/Word、MCP 行级编辑、MCP 角色/设定集 | 对外交付与 AI 精修 ✔ 2026-12-10 |
 | M5 收尾 | 定时备份、角色互链与关系图 | 数据安全与联动 |
 
 ---
@@ -118,20 +118,23 @@
 
 ## M4 导出与 AI（P1）
 
-### D1 PDF / Word 导出 `☐`
+### D1 PDF / Word 导出 `☑`
 - PDF：沿用打印视图，补封面（项目名、日期、角色表）
 - Word：`docx`（dev 依赖，仅服务端导出时加载）输出 `.docx`，与剧情导出同一套排版规则
 - 验收：Word 打开段落/标题层级正确；PDF 分页不切断台词行
+- 完成（2026-12-10）：PDF 走打印视图，封面补上项目名与角色表；Word 用 **RTF**（零依赖、Word/WPS 直接打开），项目页「导出文件」/ 剧本 ⋯ 同一弹窗，实测 14.6KB 全文
 
-### E1 MCP 行级 / 分镜级编辑 `☐`
+### E1 MCP 行级 / 分镜级编辑 `☑`
 - 新端点：`POST /api/scripts/:id/lines`（insert/update/delete/move，带 `beatId` + `lineId`）
 - MCP 新工具：`get_beat`、`update_line`、`insert_line`、`delete_line`、`move_beat`、`rename_beat`
 - 不改动整场；每次操作写历史版本
 - 验收：改一行台词后 diff 只显示该行；并发保存仍返回 409
+- 完成（2026-12-10）：`get_beat` / `update_line` / `insert_line` / `delete_line` / `rename_beat` / `move_beat`；实测改行、插行、删行、改名与上移都对；写入仍走整篇 PUT，diff 只显示改动行，`baseUpdatedAt` 冲突保护保留
 
-### E2 MCP 角色 / 设定集 `☐`
+### E2 MCP 角色 / 设定集 `☑`
 - 工具：`list_characters`、`update_character`（改名走级联）、`search_lore`、`update_lore`
 - 验收：AI 改名后项目内其它剧本的说话人同步；设定集保存后搜索索引立即可见
+- 完成（2026-12-10）：`list_characters` / `update_character`（改名返回 `renamedScripts: 2`，两剧本 cast 与说话人都更新）/ `search_lore` / `update_lore`
 
 ---
 
@@ -175,3 +178,6 @@
 | 2026-12-10 | C1 出场矩阵 | ☑ | 4×2，按剧本分组，格内台词数 |
 | 2026-12-10 | C2 时长估算 | ☑ | 概览 4.3 分钟；语速可调 |
 | 2026-12-10 | B2 冒烟测试 | ☑ | 6/6 通过，自动清理 |
+| 2026-12-10 | D1 PDF / Word | ☑ | 打印封面补项目名与角色表；Word 为 RTF，14.6KB |
+| 2026-12-10 | E1 MCP 行级 | ☑ | 6 个新工具，改/插/删/改名/移动均验证 |
+| 2026-12-10 | E2 MCP 角色/设定集 | ☑ | 改名级联 2 部剧本；设定集搜索/修改 |
