@@ -670,35 +670,61 @@ AI 的写入会先读最新版本再保存；如果界面上还有未保存的�
 | POST | `/api/auth/logout` | 退出登录 |
 | GET | `/api/tree` | 工作区目录（自动剔除已归档节点） |
 | GET | `/api/trash` | 归档列表：kind / 名称 / 路径 / 归档时间 / 统计 |
-| POST | `/api/sites/:id/archive` | 站点移入归档 |
-| POST | `/api/projects/:id/archive` | 项目移入归档 |
-| POST | `/api/scripts/:id/archive` | 剧本移入归档 |
-| POST | `/api/sites/:id/restore` | 恢复站点 |
-| POST | `/api/projects/:id/restore` | 恢复项目 |
-| POST | `/api/scripts/:id/restore` | 恢复剧本 |
+| GET | `/api/sample` | 示例剧本原文 |
+| GET | `/api/health` | 健康检查（无需登录）：版本 / 内存 / 限制 / 事件循环阻塞 |
 | POST | `/api/sites` | 新增站点 |
+| GET | `/api/sites/:id` | 读取站点 |
 | PUT | `/api/sites/:id` | 修改站点名称 / 说明 / 颜色 |
 | POST | `/api/sites/:id/projects` | 在站点下新增项目 |
+| POST | `/api/sites/:id/archive` | 站点移入归档 |
+| POST | `/api/sites/:id/restore` | 恢复站点 |
+| DELETE | `/api/sites/:id` | 永久删除已归档站点（级联项目 / 剧本 / 历史版本） |
+| GET | `/api/projects/:id` | 读取项目 |
 | PUT | `/api/projects/:id` | 修改项目名称 / 说明 / 状态 / 颜色 |
+| POST | `/api/projects/:id/archive` | 项目移入归档 |
+| POST | `/api/projects/:id/restore` | 恢复项目 |
+| DELETE | `/api/projects/:id` | 永久删除已归档项目（级联下属剧本） |
+| GET | `/api/projects/:id/characters` | 项目角色档案；`?stats=1` 附带台词数 / 出场场次（缓存，可重建） |
+| PUT | `/api/projects/:id/characters` | 保存角色档案，改名级联到项目内所有剧本 |
+| GET | `/api/projects/:id/relations` | 角色关系（有向、带类型、可重边） |
+| PUT | `/api/projects/:id/relations` | 保存角色关系（校验端点存在、方向 / 范围 / 证据） |
+| GET | `/api/projects/:id/relations/cooccurrence` | 计算共现候选（出场 ∪ 说话人，按场聚合） |
+| POST | `/api/projects/:id/lock` | 锁定项目（`{ kind: export \| import }`），返回 token；已锁返回 409 |
+| POST | `/api/projects/:id/unlock` | 用 token 解锁（幂等） |
 | POST | `/api/projects/:id/scripts` | 在项目下新增剧本（空白或四镜骨架） |
+| POST | `/api/projects/:id/scripts/import` | 向项目写入一部导入剧本（需 `x-project-lock`，正文 id 全部重生成） |
+| POST | `/api/projects/:id/scripts/reorder` | 调整项目内剧本顺序（`{ scriptIds }`） |
 | GET | `/api/scripts/:id` | 读取剧本正文（已归档返回 410） |
-| PUT | `/api/scripts/:id` | 保存整篇剧本；带 `baseUpdatedAt` 做并发校验，`force: true` 强制覆盖 |
+| PUT | `/api/scripts/:id` | 保存整篇剧本；带 `baseUpdatedAt` 并发校验，`force: true` 强制覆盖 |
+| DELETE | `/api/scripts/:id` | 永久删除已归档剧本（文件 + 历史版本），未归档返回 409 |
+| POST | `/api/scripts/:id/archive` | 剧本移入归档 |
+| POST | `/api/scripts/:id/restore` | 恢复剧本 |
+| POST | `/api/scripts/:id/move` | 移动到另一个项目（`{ projectId }`） |
+| POST | `/api/scripts/:id/copy` | 创建副本（`{ projectId?, title? }`），重新生成全部 id |
 | GET | `/api/scripts/:id/backups` | 历史版本列表（文件 / 大小 / 时间） |
 | GET | `/api/scripts/:id/backups/:file` | 读取某个历史版本（用于预览） |
 | POST | `/api/scripts/:id/backups/:file/restore` | 恢复历史版本，恢复前再备份当前版本 |
-| POST | `/api/scripts/:id/move` | 移动到另一个项目（`{ projectId }`） |
-| POST | `/api/scripts/:id/copy` | 创建副本（`{ projectId?, title? }`），重新生成全部 id |
-| GET | `/api/search?q=…` | 全库搜索（只扫未归档剧本），返回命中行与所属站点 / 项目 / 剧本 |
-| GET | `/api/backup.json` | 全库备份：`library` + 所有剧本正文 + 设定集（v2） |
-| DELETE | `/api/scripts/:id` | 永久删除已归档剧本（文件 + 历史版本），未归档返回 409 |
+| GET | `/api/scripts/:id/export.md` | 导出 Markdown |
+| GET | `/api/search?q=…` | 全库搜索（索引）：台词行 / 角色档案 / 设定集分组返回 |
+| GET | `/api/search/stats` | 索引状态：文档数 / 词条数 / 构建耗时 |
+| POST | `/api/search/reindex` | 强制重建索引，返回文档数与耗时 |
+| GET | `/api/lore` | 设定集列表 |
+| POST | `/api/lore` | 新增本地词条 |
+| POST | `/api/lore/import` | 从 MediaWiki 拉取并保存词条 |
+| GET | `/api/lore/:id` | 读取词条 |
+| PUT | `/api/lore/:id` | 修改本地词条（wiki 词条只读） |
+| DELETE | `/api/lore/:id` | 删除词条 |
+| POST | `/api/lore/:id/sync` | 从 MediaWiki 重新同步 wiki 词条 |
+| GET | `/api/wiki/status` | MediaWiki 连接状态 |
+| GET | `/api/wiki/search` | 在 wiki 中搜索词条 |
+| GET | `/api/wiki/page` | 读取 wiki 页面 wikitext |
+| GET | `/api/wiki/file` | 代理 wiki 文件 |
+| POST | `/api/wiki/login` | 机器人账号登录 |
+| POST | `/api/wiki/logout` | 退出机器人账号 |
 | POST | `/api/audio` | 上传音频：请求体是文件本身（≤30 MB），返回 `/api/audio/<file>` |
 | GET | `/api/audio/:file` | 读取音频，支持 `Range`（206），用于拖动进度 |
-| POST | `/api/projects/:id/lock` | 锁定项目（`{ kind: export \| import }`），返回 token；已锁返回 409 |
-| POST | `/api/projects/:id/unlock` | 用 token 解锁（幂等） |
-| POST | `/api/projects/:id/scripts/import` | 向项目写入一部导入剧本（需带 `x-project-lock`，正文 id 全部重生成） |
-| GET | `/api/scripts/:id/export.md` | 导出 Markdown |
-| GET | `/api/sample` | 示例剧本原文 |
-| GET | `/api/health` | 健康检查（无需登录） |
+| GET | `/api/backup.json` | 全库备份 v2：`library` + 所有剧本正文 + 设定集 |
+| POST | `/api/restore` | 整库还原（`confirm: "RESTORE"`），先写 `data/pre-restore-*` 快照 |
 
 每次保存前会把该剧本的旧版本写入 `data/backups/<scriptId>/`，每个剧本保留最近 20 份；归档不会删除这些文件。
 
@@ -706,6 +732,16 @@ AI 的写入会先读最新版本再保存；如果界面上还有未保存的�
 ## 开发
 
 
+
+### 文档一致性
+
+改接口后跑一次：
+
+```bash
+npm run check:docs
+```
+
+它会比对 README 的 API 表与 `server.js` 里的路由：README 写了不存在的接口会**退出 1**；代码里有、文档没收录的接口会列出来提醒。
 
 ### 发布打包（Windows）
 
@@ -765,7 +801,7 @@ package.json  start.bat  README.md
 - **备份即历史版本**：不额外维护版本库；每次保存前落盘的旧文件就是历史版本，恢复前再把当前版本备份一次，形成可回退链。
 - **撤销栈用不可变快照**：编辑函数返回新对象、未改动的部分共享引用，所以一条快照几乎只存改动量；上限 80 步。保存 / 重新载入 / 切换剧本后清空，避免拿旧 `updatedAt` 的快照去覆盖新版本。
 - **草稿只做兜底，不是第二份真源**：它记录 `baseUpdatedAt`，恢复时如果磁盘已经变化，会照常走保存冲突流程；保存、放弃、主动重载、撤销回存档状态都会清掉草稿，避免下次打开出现「假未保存」提示。
-- **全库搜索按需读文件，不建索引**：本地单机规模下逐剧本扫描足够快，也省掉索引与正文不同步的麻烦；命中上限 80 条，同时返回真实总数，界面会显示「8 / 20 条结果」。
+- **搜索由内存倒排索引承担**：中文 2-gram + 英文词，查询只交叉倒排表；保存剧本 / 角色 / 设定集后按 `updatedAt` 懒同步增量重建，另提供「重建索引」兜底；索引不落盘，重启后首次查询时重建；命中上限 80 条，同时返回真实总数。
 - **副本重新生成全部 id**：否则副本与原剧本共用 `scene / beat / line` id，搜索定位、草稿和高亮都会串场。角色按名字关联台词，所以角色 id 换掉不影响正文。
 - **打印走独立路由**：整部剧本一次性排版，比在阅读页里堆隐藏内容更好控制；深色主题在调用 `window.print()` 前临时移除 `dark`，`afterprint` 后恢复。
 - **版本对比按 id 对齐**：场景 / 分镜 / 行都以 id 为锚点，避免改一个字导致整段错位；只对变动行做字符级 LCS（先剥掉公共前后缀，超长则退化为整段替换），大剧本也不会卡。对比对象是当前编辑器内容，含未保存修改时会在标题旁标注。
@@ -786,8 +822,7 @@ package.json  start.bat  README.md
 
 ### 已知边界
 
-- 已支持站点/项目/剧本的归档与恢复；还没有永久删除。剧本可以在项目之间移动 / 复制，站点与项目本身暂时不能跨站点搬移。
-- 永久删除只对已归档的剧本开放；站点 / 项目仍不支持永久删除，音频文件也不会随剧本删除。
+- 已支持站点 / 项目 / 剧本的归档与恢复，以及**已归档节点的永久删除**（`DELETE`，级联删除下属剧本与历史版本；未归档时返回 409）。剧本可在项目间移动 / 复制，站点与项目不能跨站点搬移。
 - 整场文本一次只能编辑一场；人物行只同步出场名单，不改角色身份 / 标识色；分镜顺序调整会被视为「删除 + 新增」。
 - 音频文件不在项目 JSON 与全库备份里，迁移要单独拷贝 `data/audio/`；被删掉的音频行不会自动清理文件。
 - 项目导入只会**新建项目**，不能直接合并进现有项目；要合并请用剧本级「导入 → 合并场景」。
@@ -795,7 +830,7 @@ package.json  start.bat  README.md
 - 项目锁是单进程内存锁：多实例 / 多机部署不共享，服务重启会立即释放。
 - 合并导入只到**场景粒度**：场景内的分镜不会逐条对齐，选了覆盖就是整场替换；同名场景有多个时默认匹配第一个，可在下拉里改。
 - 版本对比只比较文字与场景属性：场景 / 分镜 / 行的纯顺序调整、以及 `updatedAt` 变化不会显示为差异；对比对象是当前编辑器内容，未保存时结论只是「当前草稿 vs 历史版本」。
-- 全库搜索逐文件扫描、只做大小写不敏感的子串匹配，没有分词与索引；剧本数量很多时会变慢。
+- 搜索不做词形还原、模糊或拼音匹配，中文按 2-gram 切分；索引在内存，重启后首次查询会重建；命中上限 80 条（返回真实总数）。
 - 打印按场景分页：一个超长场景由浏览器自然分页，不会自动重复场景标题。
 - 全库备份从 v2 起带设定集；还原用 ⋯「从备份还原…」或 `scripts/restore.mjs`（会先写 `data/pre-restore-*` 快照）。音频文件与历史版本不在备份范围内。
 - 撤销历史只存在于当前页面会话：保存、从磁盘重新载入、切换剧本都会清空；跨会话的回退请用草稿或历史版本。

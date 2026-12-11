@@ -16,6 +16,7 @@
     "server": "node server.js",
     "seed": "node scripts/seed.mjs",
     "typecheck": "tsc --noEmit",
+    "check:docs": "node scripts/check-docs.mjs",
     "mcp": "node mcp/server.mjs",
     "mcp:check": "node mcp/server.mjs --check"
   },
