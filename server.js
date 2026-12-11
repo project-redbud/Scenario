@@ -7,7 +7,7 @@
  *  - 其余路径托管 dist/ 静态资源
  */
 import http from 'node:http';
-import { createReadStream, promises as fs } from 'node:fs';
+import { createReadStream, readFileSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
@@ -22,6 +22,13 @@ const DIST_DIR = path.join(ROOT, 'dist');
 const DATA_DIR = path.join(ROOT, 'data');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
 const LORE_FILE = path.join(DATA_DIR, 'lore.json');
+const APP_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+  } catch {
+    return '0.0.0';
+  }
+})();
 const SCRIPTS_DIR = path.join(DATA_DIR, 'scripts');
 const LEGACY_SCRIPT_FILE = path.join(DATA_DIR, 'script.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
@@ -1220,6 +1227,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         ok: true,
         service: 'scenario-studio',
+        version: APP_VERSION,
         time: new Date().toISOString(),
         pid: process.pid,
         node: process.version,

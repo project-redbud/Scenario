@@ -437,7 +437,7 @@ export function SidebarInner({
       <div className="border-t border-line px-4 py-3">
         <div className="flex items-center justify-between font-mono text-[10px] text-ink-4">
           <span>剧本工作台</span>
-          <span>v0.3</span>
+          <span>v{__APP_VERSION__}</span>
         </div>
         <div className="mt-1 flex items-center gap-1.5 text-[9.5px] text-ink-4">
           <span>{tree.sites.length} 站点</span>
