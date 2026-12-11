@@ -81,22 +81,44 @@ function walkLines(scripts: Script[]): LineAt[] {
 export function buildVoiceCsv(scripts: Script[], characters: Character[], wpm = 220): string {
   const rows = walkLines(scripts).filter((item) => item.line.type === 'dialogue');
 
+  // 身份轨迹里的别名（影主 / 暗处的男人）也算「用过的显示名」，说话人写别名时归回真名
+  const aliasToName = new Map<string, string>();
+  for (const character of characters) {
+    for (const identity of character.identities || []) {
+      const name = (identity.name || '').trim();
+      if (name && name !== character.name) aliasToName.set(name, character.name);
+    }
+  }
+
   const perCharacter = new Map<
     string,
-    { lines: number; chars: number; scenes: Set<string> }
+    { lines: number; chars: number; scenes: Set<string>; displays: Set<string> }
   >();
   for (const character of characters) {
-    perCharacter.set(character.name, { lines: 0, chars: 0, scenes: new Set() });
+    perCharacter.set(character.name, {
+      lines: 0,
+      chars: 0,
+      scenes: new Set(),
+      displays: new Set(),
+    });
   }
   for (const item of rows) {
-    const speaker = item.line.speaker;
+    const rawSpeaker = item.line.speaker;
+    const speaker = aliasToName.get(rawSpeaker) || rawSpeaker;
     if (!perCharacter.has(speaker)) {
-      perCharacter.set(speaker, { lines: 0, chars: 0, scenes: new Set() });
+      perCharacter.set(speaker, {
+        lines: 0,
+        chars: 0,
+        scenes: new Set(),
+        displays: new Set(),
+      });
     }
     const bucket = perCharacter.get(speaker)!;
     bucket.lines += 1;
     bucket.chars += charCount(item.line.text);
     bucket.scenes.add(`${item.script.meta.title}:${item.sceneIndex}`);
+    const usedDisplay = (item.line.display || (speaker !== rawSpeaker ? rawSpeaker : '')).trim();
+    if (usedDisplay && usedDisplay !== speaker) bucket.displays.add(usedDisplay);
   }
   for (const script of scripts) {
     (script.scenes || []).forEach((scene, index) => {
@@ -113,7 +135,7 @@ export function buildVoiceCsv(scripts: Script[], characters: Character[], wpm = 
 
   const summary: Array<Array<string | number>> = [
     ['角色汇总'],
-    ['角色', '台词句数', '字数', '估计时长(分)', `出场场次`],
+    ['角色', '台词句数', '字数', '估计时长(分)', '出场场次', '曾用显示名'],
   ];
   for (const [name, stat] of ordered) {
     summary.push([
@@ -122,6 +144,7 @@ export function buildVoiceCsv(scripts: Script[], characters: Character[], wpm = 
       stat.chars,
       stat.chars ? Math.round((stat.chars / wpm) * 10) / 10 : 0,
       stat.scenes.size,
+      [...stat.displays].join('、'),
     ]);
   }
 
@@ -132,13 +155,15 @@ export function buildVoiceCsv(scripts: Script[], characters: Character[], wpm = 
   ];
   for (const [name] of ordered) {
     for (const item of rows) {
-      if (item.line.speaker !== name) continue;
+      const rawSpeaker = item.line.speaker;
+      const speaker = aliasToName.get(rawSpeaker) || rawSpeaker;
+      if (speaker !== name) continue;
       detail.push([
         name,
         item.script.meta.title || '',
         `${item.sceneIndex} ${item.sceneTitle}`.trim(),
         `${item.beatIndex} ${item.beatTitle}`.trim(),
-        item.line.display || '',
+        item.line.display || (speaker !== rawSpeaker ? rawSpeaker : ''),
         item.line.cue || '',
         item.line.text || '',
         charCount(item.line.text),

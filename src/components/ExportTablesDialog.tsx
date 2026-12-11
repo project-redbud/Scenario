@@ -126,7 +126,7 @@ export function ExportTablesDialog({
       key: 'voice' as const,
       icon: <FileText size={15} />,
       title: '配音表',
-      desc: '角色汇总（句数 / 字数 / 估计时长 / 出场）＋ 台词明细（场次 / 分镜 / 括注 / 音频）',
+      desc: '角色汇总（句数 / 字数 / 估计时长 / 出场 / 曾用显示名）＋ 台词明细（场次 / 分镜 / 括注 / 音频）',
       run: exportVoice,
     },
     {
