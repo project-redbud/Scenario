@@ -1971,6 +1971,80 @@ function querySearchIndex(query, limit) {
       return;
     }
 
+    // 从全库备份还原：整库覆盖，先写一份 pre-restore 快照
+    if (pathname === '/api/restore' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      if (body?.confirm !== 'RESTORE') {
+        throw new HttpError(400, '缺少确认标记：请传 confirm: "RESTORE"');
+      }
+      const backup = body.backup;
+      if (
+        !backup ||
+        backup.format !== 'scenario-backup' ||
+        !backup.library ||
+        !Array.isArray(backup.library.sites)
+      ) {
+        throw new HttpError(400, '这不是有效的全库备份文件');
+      }
+      if (Number(backup.version) > 2) {
+        throw new HttpError(400, '备份来自更新的版本，请先升级本服务');
+      }
+
+      const stamp = nowIso().replace(/[:.]/g, '-');
+      const snapshotDir = path.join(DATA_DIR, `pre-restore-${stamp}`);
+      try {
+        await fs.mkdir(snapshotDir, { recursive: true });
+        await fs.copyFile(LIBRARY_FILE, path.join(snapshotDir, 'library.json')).catch(() => {});
+        await fs.copyFile(LORE_FILE, path.join(snapshotDir, 'lore.json')).catch(() => {});
+        await fs.cp(SCRIPTS_DIR, path.join(snapshotDir, 'scripts'), { recursive: true }).catch(() => {});
+      } catch (error) {
+        console.error('[scenario] 还原前快照失败', error);
+      }
+
+      await atomicWrite(LIBRARY_FILE, backup.library);
+      const keep = new Set();
+      for (const [id, script] of Object.entries(backup.scripts || {})) {
+        if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
+        keep.add(id);
+        await atomicWrite(scriptFile(id), script);
+      }
+      let removed = 0;
+      try {
+        for (const file of await fs.readdir(SCRIPTS_DIR)) {
+          if (!file.endsWith('.json')) continue;
+          const id = file.slice(0, -5);
+          if (keep.has(id)) continue;
+          await fs.unlink(path.join(SCRIPTS_DIR, file)).catch(() => {});
+          removed += 1;
+        }
+      } catch {
+        /* 目录不存在时跳过 */
+      }
+
+      if (backup.lore && Array.isArray(backup.lore.entries)) {
+        await atomicWrite(LORE_FILE, backup.lore);
+        loreCache = backup.lore;
+      }
+
+      libraryCache = backup.library;
+      charStatsCache.clear();
+      for (const docId of [...searchDocs.keys()]) removeSearchDoc(docId);
+      indexedScriptStamps.clear();
+      indexedProjectSigs.clear();
+      indexedLoreStamp = '';
+      await syncSearchIndex(false);
+
+      sendJson(res, 200, {
+        ok: true,
+        sites: backup.library.sites.length,
+        scripts: keep.size,
+        removed,
+        lore: Boolean(backup.lore),
+        snapshot: path.basename(snapshotDir),
+      });
+      return;
+    }
+
     // 全库备份：library + 所有剧本正文（含已归档），用于迁移或清库前存档
     if (pathname === '/api/backup.json' && req.method === 'GET') {
       const library = await getLibrary();
@@ -1986,12 +2060,19 @@ function querySearchIndex(query, limit) {
           }
         }
       }
+      let lore = null;
+      try {
+        lore = await getLore();
+      } catch {
+        lore = null;
+      }
       const payload = {
         format: 'scenario-backup',
-        version: 1,
+        version: 2,
         exportedAt: nowIso(),
         library,
         scripts,
+        lore,
       };
       const stamp = payload.exportedAt.slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
       const body = JSON.stringify(payload, null, 2);

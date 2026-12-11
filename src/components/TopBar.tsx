@@ -60,6 +60,7 @@ interface Props {
   onMoveScript?: () => void;
   onCopyScript?: () => void;
   onExportBackup?: () => void;
+  onOpenRestore?: () => void;
   onOpenMenu: () => void;
   onOpenScriptSettings?: () => void;
   onOpenProjectSettings?: () => void;
@@ -91,6 +92,7 @@ export function TopBar({
   onMoveScript,
   onCopyScript,
   onExportBackup,
+  onOpenRestore,
   onOpenMenu,
   onOpenScriptSettings,
   onOpenProjectSettings,
@@ -509,6 +511,21 @@ export function TopBar({
                       }}
                     >
                       导出全库备份…
+                    </MenuItem>
+                  </>
+                ) : null}
+
+                {!script && onOpenRestore ? (
+                  <>
+                    <div className="my-1 h-px bg-line" />
+                    <MenuItem
+                      icon={<RotateCcw size={13} />}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenRestore();
+                      }}
+                    >
+                      从备份还原…
                     </MenuItem>
                   </>
                 ) : null}

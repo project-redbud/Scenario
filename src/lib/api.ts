@@ -342,6 +342,29 @@ export interface LibrarySearchResult {
   took?: number;
 }
 
+export async function restoreLibraryBackup(backup: unknown): Promise<{
+  ok: boolean;
+  sites: number;
+  scripts: number;
+  removed: number;
+  lore: boolean;
+  snapshot: string;
+}> {
+  const response = await fetch('/api/restore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ backup, confirm: 'RESTORE' }),
+  });
+  return parseJson<{
+    ok: boolean;
+    sites: number;
+    scripts: number;
+    removed: number;
+    lore: boolean;
+    snapshot: string;
+  }>(response);
+}
+
 export async function reindexSearch(): Promise<{ documents: number; ms: number }> {
   const response = await fetch('/api/search/reindex', { method: 'POST' });
   return parseJson<{ documents: number; ms: number }>(response);

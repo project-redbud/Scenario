@@ -22,6 +22,7 @@ import { CreateDialog } from './components/CreateDialog';
 import { ExportDialog } from './components/ExportDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { ExportTablesDialog, type TablesScope } from './components/ExportTablesDialog';
+import { RestoreBackupDialog } from './components/RestoreBackupDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { AddSceneDialog } from './components/AddSceneDialog';
 import { LoginScreen } from './components/Login';
@@ -267,6 +268,7 @@ function Shell({
   const [importProjectOpen, setImportProjectOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [tablesScope, setTablesScope] = useState<TablesScope | null>(null);
+  const [restoreOpen, setRestoreOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -531,6 +533,7 @@ function Shell({
         onCopyScript={scriptId ? () => void handleCopy() : undefined}
         onAddScene={scriptId ? () => setAddSceneOpen(true) : undefined}
         onExportBackup={() => void handleBackup()}
+        onOpenRestore={() => setRestoreOpen(true)}
         onOpenMenu={() => setMenuOpen(true)}
         onOpenScriptSettings={scriptId ? () => setSettingsOpen(true) : undefined}
         onOpenProjectSettings={
@@ -643,6 +646,7 @@ function Shell({
         onClose={() => setAddSceneOpen(false)}
       />
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} />
+      <RestoreBackupDialog open={restoreOpen} onClose={() => setRestoreOpen(false)} />
       <ExportTablesDialog
         open={Boolean(tablesScope)}
         scope={tablesScope}

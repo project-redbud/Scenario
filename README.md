@@ -62,6 +62,36 @@ sudo systemctl daemon-reload && sudo systemctl enable --now scenario-studio
 journalctl -u scenario-studio -n 100 --no-pager
 ```
 
+### 备份与还原
+
+**备份**（`⋯ → 导出全库备份`）产出 `scenario-backup-YYYYMMDD-HHMM.json`，包含：
+
+- `library`：站点 / 项目 / 剧本目录、项目角色档案、角色关系
+- `scripts`：每部剧本的完整正文（含已归档）
+- `lore`：设定集（v2 起）
+- **不含**：音频文件、历史版本（`data/backups`）、访问密钥
+
+**还原 A：服务能启动**
+
+`⋯ → 从备份还原…` → 选文件 → 勾选确认 → 覆盖并还原。服务会先把当前数据复制到 `data/pre-restore-<时间戳>/`，再整库覆盖，最后重建搜索索引。
+
+**还原 B：服务起不来 / 端口不可用**
+
+```bash
+pm2 stop scenario-studio        # 或 systemctl stop scenario-studio
+node scripts/restore.mjs /path/to/scenario-backup-xxxx.json
+pm2 start scenario-studio
+```
+
+脚本做同样的三件事：先快照 `data/pre-restore-*`、写回 `library.json` 与剧本文件、删掉备份里不存在的剧本文件。旧版备份（v1）没有 `lore` 字段时不会动现有设定集。
+
+还原后建议跑一遍：
+
+```bash
+curl -s http://127.0.0.1:5175/api/health
+node scripts/smoke.mjs
+```
+
 ### 定时异地备份（建议）
 
 仓库里带 `deploy/backup.sh`：把 `data/` 打成 tar.gz，按天数保留，可选 rclone 同步到对象存储。
