@@ -620,6 +620,7 @@ function Shell({
                   <SceneView
                     sceneId={route.sceneId}
                     beatId={route.beatId}
+                    focus={route.focus}
                     editing={editing}
                   />
                 ) : null}

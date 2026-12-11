@@ -3,7 +3,9 @@ import type { Route } from '../types';
 
 export function parseHash(): Route {
   const raw = window.location.hash.replace(/^#\/?/, '');
-  const parts = raw.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  const [rawPath, rawQuery = ''] = raw.split('?');
+  const focus = new URLSearchParams(rawQuery).get('line') || undefined;
+  const parts = rawPath.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
   const [head, id, sub, sceneId, beatId] = parts;
 
   if (head === 'site' && id) return { name: 'site', siteId: id };
@@ -16,7 +18,7 @@ export function parseHash(): Route {
   if (head === 'lore') return { name: 'lore', entryId: id };
   if (head === 'script' && id) {
     if (sub === 'scene' && sceneId) {
-      return { name: 'script', scriptId: id, view: 'scene', sceneId, beatId };
+      return { name: 'script', scriptId: id, view: 'scene', sceneId, beatId, focus };
     }
     if (sub === 'characters') {
       return { name: 'script', scriptId: id, view: 'characters' };
@@ -37,10 +39,10 @@ export const href = {
   projectCharacters: (projectId: string) =>
     `#/project/${encodeURIComponent(projectId)}/characters`,
   script: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}`,
-  scene: (scriptId: string, sceneId: string, beatId?: string) =>
+  scene: (scriptId: string, sceneId: string, beatId?: string, lineId?: string) =>
     `#/script/${encodeURIComponent(scriptId)}/scene/${encodeURIComponent(sceneId)}${
       beatId ? `/${encodeURIComponent(beatId)}` : ''
-    }`,
+    }${lineId ? `?line=${encodeURIComponent(lineId)}` : ''}`,
   characters: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/characters`,
   print: (scriptId: string) => `#/script/${encodeURIComponent(scriptId)}/print`,
   lore: (entryId?: string) =>

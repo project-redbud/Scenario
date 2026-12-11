@@ -212,6 +212,8 @@ export type Route =
       view: 'overview' | 'scene' | 'characters' | 'print';
       sceneId?: string;
       beatId?: string;
+      /** 链接里的 ?line=：打开后滚动并闪烁这一行 */
+      focus?: string;
     };
 
 export interface Stats {

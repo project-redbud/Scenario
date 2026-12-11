@@ -282,10 +282,11 @@ export function takePendingLine(): string | null {
 
 export function flashElement(el: HTMLElement | null): void {
   if (!el) return;
-  el.classList.remove('hit-flash');
+  // 用 data 属性而不是 class：React 重渲染重置 className 时不会把动画冲掉
+  el.removeAttribute('data-flash');
   void el.offsetWidth;
-  el.classList.add('hit-flash');
-  window.setTimeout(() => el.classList.remove('hit-flash'), 2300);
+  el.setAttribute('data-flash', '1');
+  window.setTimeout(() => el.removeAttribute('data-flash'), 2300);
 }
 
 /* 新建剧本后自动进入编辑模式（跨路由重置） */

@@ -25,6 +25,8 @@ export type IssueSeverity = 'error' | 'warn';
 
 export interface Issue {
   id: string;
+  /** 稳定的忽略键：kind + 定位 + 标题 */
+  key: string;
   severity: IssueSeverity;
   kind: string;
   title: string;
@@ -53,8 +55,11 @@ export function auditProject(scripts: ScriptWithId[], characters: Character[]): 
   const castNames = new Set<string>();
   const linesByName = new Map<string, number>();
   let order = 0;
-  const push = (issue: Omit<Issue, 'id'>) => {
-    issues.push({ ...issue, id: `issue-${order++}` });
+  const push = (issue: Omit<Issue, 'id' | 'key'>) => {
+    const key = [issue.kind, issue.scriptId, issue.sceneId, issue.beatId, issue.lineId, issue.title]
+      .filter(Boolean)
+      .join('|');
+    issues.push({ ...issue, id: `issue-${order++}`, key });
   };
 
   for (const script of scripts) {
@@ -149,32 +154,10 @@ export function auditProject(scripts: ScriptWithId[], characters: Character[]): 
             });
           }
 
-          const display = (line.display || '').trim();
-          if (display && line.type === 'dialogue') {
-            const character = archive.get(line.speaker.trim());
-            const known = (character?.identities || []).some(
-              (identity) => identity.name.trim() === display,
-            );
-            if (character && !known) {
-              push({
-                severity: 'warn',
-                kind: 'display-unknown',
-                title: '显示名没有对应身份',
-                detail: `「${line.speaker}」的这句显示为「${display}」，但身份轨迹里没有这条称呼`,
-                scriptId: script.id,
-                scriptTitle,
-                sceneId: scene.id,
-                sceneTitle,
-                sceneIndex: sceneIndex + 1,
-                beatId: beat.id,
-                beatTitle,
-                lineId: line.id,
-                lineIndex: lineIndex + 1,
-              });
-            }
-          }
-
-          if (charCount(text) > MAX_LINE_CHARS) {
+          if (
+            (line.type === 'dialogue' || line.type === 'narration') &&
+            charCount(text) > MAX_LINE_CHARS
+          ) {
             push({
               severity: 'warn',
               kind: 'line-too-long',

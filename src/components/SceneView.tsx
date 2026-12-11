@@ -37,10 +37,11 @@ import { ConditionBlock } from './ConditionBlock';
 interface Props {
   sceneId: string;
   beatId?: string;
+  focus?: string;
   editing: boolean;
 }
 
-export function SceneView({ sceneId, beatId, editing }: Props) {
+export function SceneView({ sceneId, beatId, focus, editing }: Props) {
   const { script, scriptId, actions, spoilerGuard, toggleSpoilerGuard } = useStore();
   const toast = useToast();
   const [textOpen, setTextOpen] = useState(false);
@@ -62,17 +63,19 @@ export function SceneView({ sceneId, beatId, editing }: Props) {
 
   useEffect(() => {
     if (!scene) return;
-    const pending = takePendingLine();
+    const pending = takePendingLine() || focus || '';
     if (!pending) return;
-    const timer = window.setTimeout(() => {
-      const el = document.getElementById(`line-${pending}`);
-      if (el) {
+    // 加载过程中行节点可能被 React 重建，闪几次确保用户能看到
+    const timers = [90, 520, 980].map((delay) =>
+      window.setTimeout(() => {
+        const el = document.getElementById(`line-${pending}`);
+        if (!el) return;
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         flashElement(el);
-      }
-    }, 90);
-    return () => window.clearTimeout(timer);
-  }, [scene?.id, beatId]);
+      }, delay),
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [scene?.id, beatId, focus]);
 
   if (!script || !scriptId || !scene) {
     return (
